@@ -77,14 +77,18 @@ public class Platform {
   }
   throw new AssertionError(Arrays.toString(args));
  }
- public static int integer(String svc, String desc, int tx, int... args) throws IOException {
+ public static final class NotSent extends IOException { NotSent(String message) { super(message); } }
+ public static int integer(String svc, String desc, String method, int tx, int... args) throws IOException {
   Firmware.Usm usm = vehicle().usm;
-  if (tx == usm.driverFitted) return drvOpt;
-  if (tx == usm.passengerFitted) { if (astOpt < 0) throw new IOException("no reply"); return astOpt; }
-  if (tx == usm.wheelFitted) return wheelOpt;
-  throw new AssertionError("Unexpected integer tx: " + tx);
+  if (tx == usm.driverFitted && method.equals("getFrontSeatHeat_DrvOption")) return drvOpt;
+  if (tx == usm.passengerFitted && method.equals("getFrontSeatHeat_AstOption")) { if (astOpt < 0) throw new IOException("no reply"); return astOpt; }
+  if (tx == usm.wheelFitted && method.equals("getSWRC_SteeringwheelHeatingOpt")) return wheelOpt;
+  throw new AssertionError("Unexpected integer " + method + " tx: " + tx);
  }
- public static void command(String svc, String desc, int tx, int... vals) {
+ public static void command(String svc, String desc, String method, int tx, int... vals) throws IOException {
+  Firmware.Usm usm = vehicle().usm;
+  String want = tx == usm.driverHeat ? "setFrontSeatHeatDrvStep" : tx == usm.passengerHeat ? "setFrontSeatHeatAstStep" : tx == 16 ? "set_StrgWhlHeated_Cmd_AVN" : null;
+  if (!method.equals(want)) throw new AssertionError("Unexpected command " + method + " tx: " + tx);
   commands.add(new int[]{tx, vals[0]});
  }
  public static void status(String id, String msg) { statuses.put(id, msg); }
