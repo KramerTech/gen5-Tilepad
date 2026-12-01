@@ -105,3 +105,21 @@ has no `sed`, `awk` or `busybox`, and it must exit 10 when the layout is already
 2. When NEMESIS refuses a tweak package for a conflict, should Tweaks offer anything beyond showing
    the reason?
 3. Should 2.0 keep Disable OTA Client now that NEMESIS has Block OTA updates?
+
+## Progress
+
+- **NEMESIS requirement (done).** 2.0's descriptor is format 1.2 with
+  `depends=…,usb-handler@>=1.17.2`. NEMESIS rewrites the core package `usb-handler` with its own
+  version at every start, so this asks for NEMESIS 1.17.2. NEMESIS 1.16.7 refuses an unmet depends
+  before it removes the installed version (exit 22, tested on the emulator, 1.3.10 left in place).
+  The USB install and update scripts check the same version first (`refuse_if_old_nemesis`), and
+  `build_usb_bundles.py` fails if the two disagree. Package Manager from 1.3.10 reads a release's
+  depends before offering it, and offers the newest release the head unit can install
+  (docs/TWEAKS.md). Older Package Managers only offer the latest release, and NEMESIS refuses it.
+  versionCode 200 leaves room for 1.x maintenance releases, which the release workflow publishes
+  without making them GitHub's latest.
+- **Porter on a PC.** It builds from NEMESIS's source (`git archive origin/main "NEMESIS Source/porter"
+  "NEMESIS Source/tools"` in `~/workspace/hmg_nemesis`), with `JAVA_LIBS` set to a folder holding
+  Maven Central's smali, baksmali, dexlib2 and util 2.5.2, antlr-runtime 3.5.2 and stringtemplate
+  3.2.1, `ANDROID_JAR` set to an SDK platform's `android.jar`, and the SDK's `d8` on `PATH`. Its
+  selftest passes. Next: the host porting experiment under Testing.
