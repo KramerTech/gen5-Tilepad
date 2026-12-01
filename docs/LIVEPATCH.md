@@ -143,5 +143,17 @@ has no `sed`, `awk` or `busybox`, and it must exit 10 when the layout is already
   - Lesson: porter's reference check only checks that an override's references exist. So every
     override must be proven on the build it came from before it ships, and `corpus_port.py` does that.
     Merged edits (no override) are checked by porter itself.
+  - Per tweak, as 2.0 ships them (`corpus_port.py` builds one pack per tweak): consent ports to 13 of
+    14 images (V012 refused, as above), and Navigation Handle and Pop-Over port to all 14. Navigation
+    Handle changes one method of RightScreenHome and Pop-Over three others, so LivePatch can chain
+    the two on one file.
+  - Fingerprint packs (`--fp`, descriptor 1.3, which NEMESIS reads from 1.17.2, the release 2.0
+    already requires) port exactly as plain packs do. They carry no stock code: each stock class's
+    names and body hashes (`fp/`), the patch's own changed lines (`delta/`, 268 bytes for consent,
+    300 for the handle, 5.5 KB for Pop-Over), resource names (`ref/<app>.res`) and the overrides.
+    About 1.3 MB per pack, mostly fingerprints. Two overrides are whole OEM method bodies: the DN8
+    and KIA.USA consent `start()` (10 KB) and the V012/V014 nav method (3.7 KB). That is more
+    Hyundai code than 1.x's recipes carry, which the license section of the README should cover
+    before the packs go into the repository.
   - One resource ID is involved (`handleShow`'s `0x7f040006`). The logs carry no APKs, so every
     build ported with V015's APK. A resource ID that moved on another build would need its APK.
