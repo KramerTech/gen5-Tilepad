@@ -414,6 +414,7 @@ public final class TweaksActivity extends Activity {
         String detail = o.installed == null ? "Not installed · " + o.repo : o.repo; boolean problem = false;
         if (checked && o.problem != null) { detail = "Couldn't check: " + o.problem; problem = true; }
         else if (can) detail = o.fresh() ? "Previous install attempt failed. Version " + o.version + " is available." : o.installed + " → " + o.version;
+        else if (checked && o.newer() && o.blocked != null) { detail = o.blocked; problem = true; }
         else if (checked && o.newer()) {
             detail = (o.fresh() ? "Not installed on the car. " : "") + "Version " + o.version + " can't be installed from Package Manager. Install it from USB using its GitHub release.";
             problem = true;

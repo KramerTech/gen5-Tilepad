@@ -95,5 +95,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mv dist/release-body.md body.md
-          gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --verify-tag --latest \
+          # A maintenance release for an older major version (1.x once 2.x is out) mustn't become
+          # GitHub's latest: Package Managers before 1.3.10 only look at the latest release.
+          major=${GITHUB_REF_NAME#v}; major=${major%%.*}
+          newest=$(gh release list -R "$GITHUB_REPOSITORY" --limit 100 --json tagName -q '.[].tagName' \
+            | sed -n 's/^v\([0-9][0-9]*\)\..*/\1/p' | sort -n | tail -n 1)
+          latest=--latest
+          [ -n "$newest" ] && [ "$major" -lt "$newest" ] && latest=--latest=false
+          gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --verify-tag "$latest" \
             --title "Tilepad ${GITHUB_REF_NAME#v}" --notes-file body.md dist/*
