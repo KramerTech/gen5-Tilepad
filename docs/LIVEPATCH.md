@@ -157,3 +157,11 @@ has no `sed`, `awk` or `busybox`, and it must exit 10 when the layout is already
     before the packs go into the repository.
   - One resource ID is involved (`handleShow`'s `0x7f040006`). The logs carry no APKs, so every
     build ported with V015's APK. A resource ID that moved on another build would need its APK.
+- **Track swap tool.** `livepatch/tracks/bin/swap-tracks.sh <in> <out>` is the `exec` tool for
+  Swap Steering Wheel Track Buttons, written for the unit's mksh with toolbox only. On the emulator's
+  mksh it wrote byte-identical output to Tilepad 1's `PatchManager.transform` for both real layouts
+  tried (the IONIQ 5's and the Kia V016 EV6's), the unit tests' sample, and a layout with tabs,
+  comments and no final newline. It refused the same inputs Tilepad 1 refuses (a key missing,
+  duplicated, or only one swapped), and exits 10 for a layout already swapped, so LivePatch passes
+  it through. Its package targets the layout the car loaded (`KeyLayoutFile` in `dumpsys input`),
+  written into its `NEMESIS.data` on the car, rather than all 105 `daudio_*_base.kl` files.
