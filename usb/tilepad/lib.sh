@@ -27,6 +27,36 @@ run() {
 
 pkg_installed() { pkg_registered "$PKG_ID"; }
 
+# The NEMESIS Tilepad 2 needs (LivePatch): NEMESIS.data's depends on usb-handler, whose
+# package-version NEMESIS rewrites with its own at every start. The bundle builder checks they match.
+NEMESIS_MIN=1.17.2
+nemesis_version() {
+    while IFS='=' read -r K V; do
+        [ "$K" = package-version ] && { echo "$V"; return; }
+    done < /data/nemesis/apps/usb-handler/NEMESIS.data
+}
+# Whether dotted version $1 is $2 or later.
+version_at_least() {
+    A=$1 B=$2
+    while [ -n "$A$B" ]; do
+        a=${A%%.*} b=${B%%.*}
+        if [ "$A" = "$a" ]; then A=; else A=${A#*.}; fi
+        if [ "$B" = "$b" ]; then B=; else B=${B#*.}; fi
+        [ "${a:-0}" -gt "${b:-0}" ] && return 0
+        [ "${a:-0}" -lt "${b:-0}" ] && return 1
+    done
+    return 0
+}
+# Stop before changing anything on a NEMESIS without the LivePatch Tilepad 2 needs. NEMESIS
+# would refuse the package too (its depends), but this says why in plain words.
+refuse_if_old_nemesis() {
+    HAVE=$(nemesis_version 2>/dev/null)
+    [ -n "$HAVE" ] && version_at_least "$HAVE" "$NEMESIS_MIN" && return 0
+    say "FAIL: this Tilepad needs NEMESIS $NEMESIS_MIN or later, and this head unit has NEMESIS ${HAVE:-of an unknown version}."
+    say "Update NEMESIS first, then run this again. Nothing was changed. Tilepad 1.3 keeps working on the NEMESIS you have."
+    finish 1
+}
+
 # Stop before changing anything if Launchpad is still on the car (see launchpad_traces).
 refuse_if_launchpad() {
     TRACES=$(launchpad_traces)
