@@ -111,6 +111,8 @@ RELEASES = {
     "ce-v016": {"RightScreenHome": "e326ce15730514ee1609e336804c3038", "SystemUI": "fb50f031bb3fdd188a9227ca64b6d649"},
     # HYUNDAI.USA V016 (the Palisade LX2): DN8's image at V016, the same code as V016's.
     "base-v016": {"RightScreenHome": "ea0e68dd35b21ee611ac6fba1c4c44d7", "SystemUI": "7b143ed53768e8ecdfc2403ec1e60282"},
+    "kia-v016": {"RightScreenHome": "43b5ac4ab9f68b1b02f8d764105d6dff", "SystemUI": "0e6d6f8bb06ef960ada9db7db005166a"},
+    "v014-011": {"RightScreenHome": "cf9cfabe0acaa65579c2545b66ad889a", "SystemUI": "4fd43eac619670612c7d2cc3a00f5295"},
 }
 # Obfuscated names, the nav branches (code units into f(ZZ)Z, the branch, the goto it becomes),
 # and start()'s consent call with the register holding `this`. V015, V016 and Kia V015 share them;
@@ -137,6 +139,8 @@ NAMES["kia-base-v015"] = dict(NAMES["dn8-v015"])
 # V014 has V015's RightScreenHome names and consent anchor, but its nav method still writes the
 # field V015 calls a method for, as V012's does, and the consent agreement is cY.
 NAMES["v014"] = dict(V015_NAMES, nav=NAMES["v012"]["nav"], consentAgree="cY")
+# V014.011: V014's, with the consent methods renamed one along (the agreement is db).
+NAMES["v014-011"] = dict(NAMES["v014"], consentAgree="db")
 
 
 def apk_sha(firmware, path, apk_hashes):

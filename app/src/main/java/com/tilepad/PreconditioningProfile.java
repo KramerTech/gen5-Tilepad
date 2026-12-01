@@ -40,6 +40,11 @@ final class PreconditioningProfile {
     // 260206's, so it reuses those hashes. Its device and software strings are its own.
     static final String IONIQ5_NEEV_CA_DEVICE = "wp_daudioplus_neev_ca";
     static final String IONIQ5_NEEV_CA_260206_SOFTWARE = "NEEV.CAN.0000.V015.011.260206";
+    // NEEV23SE US (the 2024 US Ioniq 5 Disney 100 special edition), Tilepad's own, not upstream: a
+    // support log (issue 64, NEEV23SE.USA.0000.V015.012.260507) showed every gated file byte-identical
+    // to NEEV23 US 260507's, so the car runs inspected code under its own device name. It has no
+    // hash pair of its own; INSPECTED_CODE admits it, with the Ioniq 5's two minutes and 21°C.
+    static final String IONIQ5_NEEV23SE_US_DEVICE = "wp_daudioplus_neev23se_us";
     // CVEV CA 260206 (Canada 2024 EV6), Tilepad's own, not upstream: a compatibility log (issue 22)
     // showed automotive.odex and automotive-service.odex identical to EV6 US 260507's in every byte
     // but the source jar's recorded build time (and the ODEX checksum over it): the same code,
@@ -92,7 +97,7 @@ final class PreconditioningProfile {
     static boolean supportsDevice(int sdk, String device) {
         return sdk == 19 && (IONIQ5_NEEV23_US_DEVICE.equals(device) || IONIQ5_NEEV_US_DEVICE.equals(device) || EV6_DEVICE.equals(device)
             || IONIQ5_NEEV_CA_DEVICE.equals(device) || IONIQ6_CEEV_US_DEVICE.equals(device) || IONIQ5_NEEV_KR_DEVICE.equals(device)
-            || EV6_CVEV_KR_DEVICE.equals(device) || EV6_CVEV_CA_DEVICE.equals(device));
+            || EV6_CVEV_KR_DEVICE.equals(device) || EV6_CVEV_CA_DEVICE.equals(device) || IONIQ5_NEEV23SE_US_DEVICE.equals(device));
     }
     // Cancel an unconfirmed request after this long. US EV6 uses the upstream five-minute policy.
     // Ioniq 5: activation normally follows in about 60–70 seconds, so two minutes.

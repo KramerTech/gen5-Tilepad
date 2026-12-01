@@ -122,6 +122,19 @@ final class Firmware {
             "31b669a42eca2f62a031c120f8cf0167e46ff105112026c66af5fc6694eef027",
             "901a56dfb81c0720bb05343822e95e6646e9f1361f41e4b6a08f47d4c3d649d1",
             "db7953205ac21af797eda3247e2f528b4c6e220a53eeedbd5883b97990744534"),
+        new Release("Kia USA V016.010.260903", USM_V015,
+            "bb996960b89e37ebe8cc206841c70e5f53aa8121e9ccb46c8c433c01fe727bbb",
+            "9b8bee4f7a8111c78d89c93186f2bcdf4e7175115a8895ce62251319b0cc6190",
+            "af827731383019c58c5cc0bda36184bc25d9eebe39bb3a2c3971e06b13da0f1e",
+            "598fc5155ff4e2d1097bd8d5955164e996e5a45b125e512e5de446dfed0f9d7b",
+            "c2073eed4d8e1f85e81cc230dc379c1d3fb9e2969805ca5eb73349c32763d126"),
+        // V014.011 has V014.010's codes: V012's for the heaters, V015's for the key actions.
+        new Release("Hyundai USA V014.011.251120", USM_V012, MODE_V015,
+            "adf81f0967b6ea400bea54b70ea0bba65bce98b10da19f9765ee8fe80efe17c1",
+            "f6dd0c443217ac2f15437d9843f4cff53b63d9aa74e88b28ca0f934dd68d22ab",
+            "5fa0db138e0ff099180985671e5f1bc3b26297879318420493bcdb3eb6001945",
+            "e11435963b8b1fa3b77bcd5e0fc8fe5920ea1dad9354b3d909023125250e59f2",
+            "39fb001799b032716d9cc962c1be60f013089696b692986df6fe1308f6346179"),
     };
     /** The supported release with these vehicle interfaces (automotive.odex and automotive-service.odex), or null. */
     static Release vehicleRelease(String automotive, String automotiveService) {

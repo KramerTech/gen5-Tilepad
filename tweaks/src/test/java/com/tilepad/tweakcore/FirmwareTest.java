@@ -7,7 +7,8 @@ public class FirmwareTest {
     private static final Firmware.Release V015 = Firmware.SUPPORTED[0], V016 = Firmware.SUPPORTED[1], KIA_V015 = Firmware.SUPPORTED[2],
         V012 = Firmware.SUPPORTED[3], V015_CA = Firmware.SUPPORTED[4], KIA_V015_CA = Firmware.SUPPORTED[5],
         DN8 = Firmware.SUPPORTED[6], KIA_BASE = Firmware.SUPPORTED[7], CE = Firmware.SUPPORTED[8],
-        CE_V016 = Firmware.SUPPORTED[9], V014 = Firmware.SUPPORTED[10], BASE_V016 = Firmware.SUPPORTED[11];
+        CE_V016 = Firmware.SUPPORTED[9], V014 = Firmware.SUPPORTED[10], BASE_V016 = Firmware.SUPPORTED[11],
+        KIA_V016 = Firmware.SUPPORTED[12], V014_011 = Firmware.SUPPORTED[13];
     @Test public void acceptsEachSupportedReleasesFiles() {
         for (Firmware.Release r : Firmware.SUPPORTED) {
             assertTrue(r.name, Firmware.vehicle(r.automotive, r.automotiveService));
@@ -56,6 +57,14 @@ public class FirmwareTest {
         assertFalse(Firmware.vehicle(DN8.automotive, BASE_V016.automotiveService));
         assertFalse(Firmware.projection(V016.framework, BASE_V016.framework2));
         assertFalse(Firmware.projection(BASE_V016.framework, DN8.framework2));
+        // Kia's V016 is Hyundai V016's code, but its own build of every file.
+        assertFalse(Firmware.vehicle(KIA_V016.automotive, V016.automotiveService));
+        assertFalse(Firmware.vehicle(KIA_V015.automotive, KIA_V016.automotiveService));
+        assertFalse(Firmware.projection(V016.framework, KIA_V016.framework2));
+        assertFalse(Firmware.projection(KIA_V016.framework, KIA_V015.framework2));
+        assertFalse(Firmware.vehicle(V014_011.automotive, V014.automotiveService));
+        assertFalse(Firmware.vehicle(V014.automotive, V014_011.automotiveService));
+        assertFalse(Firmware.projection(V014_011.framework, V014.framework2));
         assertFalse(Firmware.evSettings("0000"));
     }
     @Test public void starHoldCodesComeFromTheMatchedRelease() {
@@ -76,6 +85,8 @@ public class FirmwareTest {
         assertEquals(0x23f, HeaterPolicy.fittedTransaction(v012, "wheel"));
         assertEquals(0x241, HeaterPolicy.fittedTransaction(v015, "wheel"));
         assertSame(v012, Firmware.vehicleRelease(V014.automotive, V014.automotiveService).usm);
+        assertSame(v012, Firmware.vehicleRelease(V014_011.automotive, V014_011.automotiveService).usm);
+        assertSame(v015, Firmware.vehicleRelease(KIA_V016.automotive, KIA_V016.automotiveService).usm);
         assertNull(Firmware.vehicleRelease(V012.automotive, V015.automotiveService));
     }
 }

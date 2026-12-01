@@ -64,6 +64,7 @@ scheduler-specific outside-temperature telemetry was added.
 | EV6 CVEV CA | 260206‡ |
 | EV6 CVEV KR | 260902 |
 | IONIQ 6 CEEV US | 260507, 260903§ |
+| IONIQ 5 NEEV23SE US | inspected code only¶ |
 
 These are exact software/hash combinations, not support for every model year or
 firmware with the same suffix, with one rule of Tilepad's own (below, "Rebuilds of inspected code"). †NEEV CA 260206 is also Tilepad's own addition: a compatibility log
@@ -109,6 +110,13 @@ files Tilepad has: NEEV23 US 260507 (which NEEV23 US 260206, NEEV CA 260206 and 
 share), NEEV US 240822, NEEV23 US 260903 (shared by CEEV US 260903) and EV6 US 260507 (shared by
 CVEV CA 260206). The software string isn't checked for these, and the device still sets the timeout
 and threshold. A different model, or different code, still needs a profile.
+
+¶The IONIQ 5 Disney 100 special edition (issue 64, a 2024 US IONIQ 5, device
+`wp_daudioplus_neev23se_us`, software `NEEV23SE.USA.0000.V015.012.260507`) runs the IONIQ 5's own
+V015 image: every file Tilepad gates on, `automotive.odex` and `automotive-service.odex` included,
+is byte-identical to NEEV23 US 260507's, and the car reports battery conditioning. Only its device
+name is its own. So it's a supported device with no hash pair of its own, admitted by the NEEV23 US
+260507 code pair, with the IONIQ 5's two minutes and 21°C. It hasn't been tried on the car.
 
 ## Service and UI boundaries
 
