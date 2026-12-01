@@ -333,6 +333,8 @@ images:
 | Hyundai V012.010.240822 | an IONIQ 5 compatibility log | every call Tilepad makes compared with V015's; heater codes per release (below) |
 | Hyundai V014.010.250818 | an IONIQ 5 compatibility log | every call Tilepad makes compared with V012's and V015's: V012's heater codes, V015's key-action codes (below) |
 | Hyundai V016.010.260903 HYUNDAI | a Palisade compatibility log | Hyundai's non-EV image at V016: code identical to Hyundai V016's apart from `MobisBuildFeature`'s flags; V016's recipes (below) |
+| Kia V016.010.260903 | EV6 compatibility logs | every deodexed file has Hyundai V016's code, apart from Kia's extra resources; patched methods identical (below) |
+| Hyundai V014.011.251120 | an IONIQ 5 compatibility log | compared with V014.010: vehicle and projection calls unchanged, V014's codes; the apps renamed (below) |
 
 `Firmware.java` lists each release's `automotive.odex`/`automotive-service.odex` (vehicle tweaks),
 `framework.odex`/`framework2.odex` (projection) and `HKMC_TAppEV3.apk` (Charge-Away) hashes; a pair
@@ -503,6 +505,32 @@ nav method writes a field where V015 calls a method, as V012's does, so V014 tak
 (`firmware_patches.py` `NAMES`). Patched with Tilepad's own code, the five patched methods match
 V015's with names masked, apart from that field write, which stock already has. The DATC variant and
 options are the IONIQ 5's, and the key layout has the track keys at 34/35 and ★ at 43.
+
+For Kia V016.010.260903 (issues #62 and #63, 2022 US EV6s, `wp_daudioplus_cvev_us`; `build.prop`
+names the image `ECOKMC.USA.0000.V016.010.260903`): compared with Hyundai V016, as Kia V015 was
+with Hyundai V015. Every deodexed file has the same code, with names masked or not; the only
+differences are the `R$` resource classes in framework and framework2 (Kia's extra SOS and
+emergency-call resources). All 1,561 transaction entries match Hyundai V016's. `consent-kia-v016`
+and `right-kia-v016` keep V016's names, and patched with Tilepad's own code, both apps' classes
+deodex to the same code as patched Hyundai V016 (`code-diff=0`) and every patched method is
+identical. The DATC reports the IONIQ 5's variant and options, the key layout is Kia V015's file
+(track keys at 34/35, ★ at 43), and the ★ key device is found. Precondition isn't added:
+`automotive.odex` and `automotive-service.odex` differ in code from both profiled EV6 images and
+Hyundai V016, so it would be a new port.
+
+For Hyundai V014.011.251120 (issue #65, a 2022 US IONIQ 5 SE, `wp_daudioplus_neev_us`): compared
+with V014.010. `automotive`, `hcan` and `infobank` deodex to the same code; `automotive-service`
+differs only in `BlackScreenService`, `framework` and `services` only in connectivity, and
+`framework2` only in two resources, none of which Tilepad calls. All 1,561 transaction entries
+match V014.010's, so it takes V012's heater codes and V015's key-action codes as V014.010 does. EV
+Settings is renamed throughout, but with names masked the charge schedule and off-peak preference
+classes match; the other differences are UI (eco driving, the low-battery pop-up, drive mode).
+RightScreenHome and SystemUI are renamed further than V014.010's, so `firmware_patches.py` has a
+`v014-011` entry: V014's names and nav offsets, with the consent agreement method now `db` (V014.010's
+`start()` with every consent method renamed one along). Patched with Tilepad's own code, each
+patched method differs from patched V014.010's only where stock already did, and those differences
+are renamed fields and callees. The DATC variant and options are the IONIQ 5's, and the key layout
+has the track keys at 34/35 and ★ at 43.
 
 Features a trim or model can lack are checked on the car itself:
 
