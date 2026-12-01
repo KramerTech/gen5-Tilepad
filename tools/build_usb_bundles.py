@@ -26,14 +26,22 @@ def require_signed(apk):
         raise SystemExit(f"{apk} is not signed; build it with tools/build_apk.sh (it goes into /system/app)")
 
 def check_descriptor(path):
-    # NEMESIS 1.16 (descriptor format 1.1) refuses these at install time; fail the build instead.
+    # NEMESIS refuses these at install time; fail the build instead.
     ini = configparser.ConfigParser(interpolation=None)
     ini.read(path, encoding="utf-8")
     meta = ini["nemesis"]
     dotted = re.compile(r"\d+(\.\d+)*")
     problems = []
-    if meta.get("version") != "1.1":
-        problems.append("version must be 1.1 (the descriptor format; Tilepad's own goes in package-version)")
+    if meta.get("version") != "1.2":
+        problems.append("version must be 1.2 (the descriptor format, LivePatch's; Tilepad's own goes in package-version)")
+    # Tilepad 2 needs LivePatch. usb-handler carries NEMESIS's own version, so this depends is the
+    # NEMESIS requirement, and the USB scripts check the same version before they change anything.
+    need = re.search(r"(?:^|,)usb-handler@>=([\d.]+)(?:,|$)", meta.get("depends", ""))
+    usb_min = re.search(r"^NEMESIS_MIN=([\d.]+)$", (ROOT / "usb/tilepad/lib.sh").read_text(), re.M)
+    if not need:
+        problems.append("depends must require usb-handler@>=<the NEMESIS version with the LivePatch Tilepad needs>")
+    elif not usb_min or usb_min.group(1) != need.group(1):
+        problems.append(f"usb/tilepad/lib.sh NEMESIS_MIN must be {need.group(1)}, as in depends")
     if meta.get("id") != PACKAGE_ID:
         problems.append(f"id must be {PACKAGE_ID}")
     if not dotted.fullmatch(meta.get("package-version", "")):
