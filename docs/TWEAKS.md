@@ -730,6 +730,27 @@ names. A failed restore retains the recovery runtime. Backups are retained even 
 restoration, so a later conflict does not destroy the recovery record. These
 checks address interrupted processes, not a power-loss transaction across all files.
 
+A firmware update replaces the files Tilepad patched with the new release's stock, which matches
+neither the backup nor the journal. Up to 1.3.8 Tilepad took that for another mod's change and
+refused every write, rollback included, so the pending change never cleared and Tweaks showed the
+same error for every setting (issue #60). Before any file is checked, `PatchManager` now retires a
+backup whose file has been replaced by firmware: the file is neither the backup nor Tilepad's own
+change, and either it is the stock of some recipe for that path, or the APK paired with the
+backup's recipe has changed too (Tilepad never changes an APK). The backup and journal go, the
+file is the new stock, and the saved settings apply with that release's recipe, or the tweak
+reports the firmware as unsupported if there is none yet. Any other change is still refused, and
+the message no longer repeats when the rollback fails for the same reason. Installing 1.3.9 over a
+stuck install clears it: the update's preuninstall leaves `/system` alone, and postinstall's
+reconcile recovers the pending change with the new check.
+
+NEMESIS 1.17's LivePatch (`09-LivePatch.md` upstream) mounts other packages' patched copies over
+`/system` files instead of writing them. Tilepad 1.3 checks and patches the files as the firmware
+ships them, so a gated file with a mount of its own in `/proc/mounts` makes the gate say that
+another NEMESIS package replaces it through LivePatch, rather than calling the firmware
+unsupported. ccNC for Gen5W, for example, mounts its own `automotive-service.odex` (volume strip)
+and `RightScreenHome.odex` (side pop-ups), so on those cars the vehicle tweaks, Navigation Handle
+and Right-Hand Pop-Over stay unavailable (issues #59 and #61).
+
 `scripts/remove.sh` is the whole uninstall: preuninstall runs it, and so does the
 USB uninstall, after NEMESIS's own uninstall or in its place when the package is
 missing (an update interrupted after NEMESIS removed the old version). It also
