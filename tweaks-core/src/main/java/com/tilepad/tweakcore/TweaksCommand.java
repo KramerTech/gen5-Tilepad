@@ -144,6 +144,7 @@ public final class TweaksCommand {
                 SelfUpdate.stage(item, dir, installed, tilepad ? SelfUpdate.releaseCertificate().getPublicKey() : null);
                 items.add(item);
             }
+            SelfUpdate.requirements(items, SelfUpdate.installedVersions(SelfUpdate.APPS, SelfUpdate.PACKAGES));
         } catch (Exception e) { SelfUpdate.tidy(dir); throw e; }
         items = SelfUpdate.order(items);
         File script = new File(dir, SelfUpdate.SCRIPT);

@@ -135,6 +135,86 @@ public final class SelfUpdate {
         } catch (IOException e) { return null; }
     }
 
+    /**
+     * The core package NEMESIS rewrites at every start with its own version as package-version, so a
+     * package can require a NEMESIS release with {@code depends=usb-handler@>=1.17.2}.
+     */
+    public static final String NEMESIS_CORE = "usb-handler";
+    /** Every installed package as NEMESIS's depends sees it: id → package-version ("" when unreadable). */
+    public static Map<String, String> installedVersions(File apps, File db) {
+        Map<String, String> out = new HashMap<>();
+        try {
+            for (Package p : packages(new String(Files.read(db), "UTF-8"))) {
+                String v = installedVersion(apps, p.id);
+                out.put(p.id, v != null ? v : p.version != null ? p.version : "");
+            }
+        } catch (IOException ignored) { }
+        return out;
+    }
+    /**
+     * Why NEMESIS would refuse this package's depends on this head unit, as a sentence that starts
+     * after the package's name and version ("needs NEMESIS 1.17.2 or later..."), or null when it
+     * wouldn't. NEMESIS checks this before it removes the installed version, so the sentence only
+     * saves a download and a failed install.
+     */
+    public static String unmet(Properties descriptor, Map<String, String> installed) {
+        for (String raw : descriptor.getProperty("depends", "").split(",")) {
+            String item = raw.trim();
+            boolean refuse = item.startsWith("!");
+            if (refuse) item = item.substring(1).trim();
+            int at = item.indexOf('@');
+            String id = (at < 0 ? item : item.substring(0, at)).trim(), spec = at < 0 ? "any" : item.substring(at + 1).trim();
+            if (id.isEmpty()) continue;
+            String have = installed.get(id);
+            if (refuse) {
+                if (have != null && specMatch(spec, have))
+                    return "can't be installed alongside " + id + ". Uninstall " + id + " first.";
+            } else if (id.equals(NEMESIS_CORE)) {
+                if (have == null || !specMatch(spec, have))
+                    return "needs NEMESIS " + specText(spec) + (have == null || have.isEmpty() ? "" : ", and this head unit has NEMESIS " + have)
+                        + ". Update NEMESIS first, then check again.";
+            } else if (have == null) {
+                return "needs the " + id + " package" + (spec.equals("any") ? "" : " " + specText(spec)) + ". Install it first.";
+            } else if (!specMatch(spec, have)) {
+                return "needs " + id + " " + specText(spec) + ", and this head unit has " + (have.isEmpty() ? "another version" : have) + ".";
+            }
+        }
+        return null;
+    }
+    /** NEMESIS's dep_spec_match: any, x (exactly), >=x, <=x or x-y. An unreadable version only meets any. */
+    static boolean specMatch(String spec, String have) {
+        if (spec.isEmpty() || spec.equals("any")) return true;
+        if (version(have) == null) return false;
+        try {
+            if (spec.startsWith(">=")) return compare(have, spec.substring(2)) >= 0;
+            if (spec.startsWith("<=")) return compare(have, spec.substring(2)) <= 0;
+            int dash = spec.indexOf('-');
+            if (dash > 0) return compare(have, spec.substring(0, dash)) >= 0 && compare(have, spec.substring(dash + 1)) <= 0;
+            return compare(have, spec) == 0;
+        } catch (NumberFormatException badSpec) { return false; }
+    }
+    private static String specText(String spec) {
+        if (spec.startsWith(">=")) return spec.substring(2) + " or later";
+        if (spec.startsWith("<=")) return spec.substring(2) + " or earlier";
+        int dash = spec.indexOf('-');
+        return dash > 0 ? spec.substring(0, dash) + " to " + spec.substring(dash + 1) : spec;
+    }
+
+    /**
+     * Refuses the batch when NEMESIS would refuse one of its packages for its depends: one needing a
+     * newer NEMESIS (Tilepad 2.0 on NEMESIS 1.16), a package that isn't there, or one it can't live
+     * with. The batch's own packages count as installed at their new versions.
+     */
+    static void requirements(List<Item> items, Map<String, String> installed) throws IOException {
+        Map<String, String> after = new HashMap<>(installed);
+        for (Item i : items) after.put(i.id, i.version);
+        for (Item i : items) {
+            Properties d = new Properties(); d.setProperty("depends", i.requires);
+            String why = unmet(d, after);
+            if (why != null) throw new IOException(i.name + " " + i.version + " " + why);
+        }
+    }
+
     /** Links an installed package to the repository whose releases update it, or with a null repo, unlinks it. */
     static void setSource(File sources, File apps, File db, String id, String repo) throws IOException {
         if (!validId(id)) throw new IOException("That isn't a NEMESIS package id.");
@@ -186,6 +266,8 @@ public final class SelfUpdate {
     static final class Item {
         final String id, check, inner; final File download;
         String version, from, name; boolean reboots; final List<String> depends = new ArrayList<>();
+        /** The descriptor's whole depends value, for {@link #requirements}. */
+        String requires = "";
         /**
          * check: Tilepad's signature file, or GitHub's SHA-256 of the download (hex). inner: the
          * package's path inside the download when that is a USB bundle, else null.
@@ -230,6 +312,7 @@ public final class SelfUpdate {
             if (installed != null && compare(version, installed) <= 0)
                 throw new IOException(name + " " + installed + " is already installed; the download is " + version + ".");
             item.version = version; item.from = installed; item.name = name; item.reboots = reboots(out, d);
+            item.requires = d.getProperty("depends", "");
             for (String need : d.getProperty("depends", "").split(",")) {
                 String id = need.trim(); int at = id.indexOf('@');
                 if (at >= 0) id = id.substring(0, at);

@@ -21,6 +21,47 @@ public class SelfUpdateTest {
         key = g.generateKeyPair();
     }
 
+    private static Properties depends(String value) { Properties d = new Properties(); d.setProperty("depends", value); return d; }
+    private static java.util.Map<String, String> unit(String... idVersion) {
+        java.util.Map<String, String> m = new java.util.HashMap<>();
+        for (int i = 0; i < idVersion.length; i += 2) m.put(idVersion[i], idVersion[i + 1]);
+        return m;
+    }
+    @Test public void aReleaseNeedingNewerNemesisIsRefusedBeforeDownload() {
+        Properties two = depends("!paytondev.launchpad,!hmgapi,usb-handler@>=1.17.2");
+        assertEquals("needs NEMESIS 1.17.2 or later, and this head unit has NEMESIS 1.16.7. Update NEMESIS first, then check again.",
+            SelfUpdate.unmet(two, unit("usb-handler", "1.16.7", "tilepad", "1.3.10")));
+        assertNull(SelfUpdate.unmet(two, unit("usb-handler", "1.17.2", "tilepad", "1.3.10")));
+        assertNull(SelfUpdate.unmet(two, unit("usb-handler", "1.17.10")));
+        // A NEMESIS without the core package, or with an unreadable version, doesn't meet it either.
+        assertNotNull(SelfUpdate.unmet(two, unit()));
+        assertNotNull(SelfUpdate.unmet(two, unit("usb-handler", "")));
+        assertEquals("can't be installed alongside hmgapi. Uninstall hmgapi first.",
+            SelfUpdate.unmet(two, unit("usb-handler", "1.17.2", "hmgapi", "")));
+        // Tilepad 1's own depends only refuses the two packages it can't live with.
+        assertNull(SelfUpdate.unmet(depends("!paytondev.launchpad,!hmgapi"), unit("usb-handler", "1.16.7")));
+        assertNull(SelfUpdate.unmet(new Properties(), unit()));
+    }
+    @Test public void specsFollowNemesis() {
+        assertTrue(SelfUpdate.specMatch("any", "")); assertTrue(SelfUpdate.specMatch("", "1.0"));
+        assertTrue(SelfUpdate.specMatch("1.2", "1.2.0")); assertFalse(SelfUpdate.specMatch("1.2", "1.2.1"));
+        assertTrue(SelfUpdate.specMatch("<=2.0", "1.9")); assertFalse(SelfUpdate.specMatch("<=2.0", "2.0.1"));
+        assertTrue(SelfUpdate.specMatch("1.2-1.5", "1.5")); assertFalse(SelfUpdate.specMatch("1.2-1.5", "1.6"));
+        assertFalse(SelfUpdate.specMatch(">=x", "1.0"));
+        assertEquals("needs the base package 1.2 or later. Install it first.", SelfUpdate.unmet(depends("base@>=1.2"), unit()));
+        assertEquals("needs base 1.2 or later, and this head unit has 1.1.", SelfUpdate.unmet(depends("base@>=1.2"), unit("base", "1.1")));
+        assertNull(SelfUpdate.unmet(depends("!old@<=2.0"), unit("old", "2.1")));
+    }
+    @Test public void aBatchCountsItsOwnPackagesAsInstalled() throws Exception {
+        SelfUpdate.Item base = new SelfUpdate.Item("base", new File("x"), "", null), app = new SelfUpdate.Item("app", new File("y"), "", null);
+        base.name = "Base"; base.version = "1.2"; app.name = "App"; app.version = "3.0"; app.requires = "base@>=1.2";
+        SelfUpdate.requirements(java.util.Arrays.asList(base, app), unit("base", "1.0"));
+        SelfUpdate.Item tilepad = new SelfUpdate.Item("tilepad", new File("z"), "", null);
+        tilepad.name = "Tilepad"; tilepad.version = "2.0.0"; tilepad.requires = "usb-handler@>=1.17.2";
+        try { SelfUpdate.requirements(java.util.Arrays.asList(tilepad), unit("usb-handler", "1.16.7")); fail(); }
+        catch (IOException expected) { assertTrue(expected.getMessage(), expected.getMessage().startsWith("Tilepad 2.0.0 needs NEMESIS 1.17.2 or later")); }
+    }
+
     @Test public void theEmbeddedCertificateIsTheOneThatSignsTheApks() throws Exception {
         File pin = new File("tools/signing-cert.sha256");
         if (!pin.isFile()) pin = new File("../tools/signing-cert.sha256");

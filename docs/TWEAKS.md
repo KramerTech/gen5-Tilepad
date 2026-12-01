@@ -602,8 +602,22 @@ head unit's own store lacks GitHub's roots (USERTrust ECC for the API, ISRG Root
 It follows HTTPS redirects only, and wants the clock set, because certificates can't be checked
 before then.
 
-For Tilepad it reads `repos/KramerTech/gen5-Tilepad/releases/latest`: the tag, the notes, and the
-`tilepad.zip` and `tilepad.zip.sig` assets. **Configure Other Software** links other
+For Tilepad it reads the 20 most recent releases (`repos/KramerTech/gen5-Tilepad/releases`): each
+one's tag, notes, and `tilepad.zip` and `tilepad.zip.sig` assets. It offers the newest release this
+head unit can install. From 1.3.10 it reads each newer release's `NEMESIS.data` (`ZipProbe`, below)
+and checks its `depends` as NEMESIS will (`SelfUpdate.unmet`): a package that's missing, one it
+can't live with, or a NEMESIS that's too old. NEMESIS has no version of its own in `depends`, but
+it rewrites the core package `usb-handler`'s descriptor at every start with its own version as
+`package-version`, so `usb-handler@>=1.17.2` asks for NEMESIS 1.17.2. Tilepad 2, which works through
+LivePatch, declares that. A release that fails is passed over for the newest one that passes, so a
+later 1.x maintenance release still reaches NEMESIS 1.16 units. Publish such a release with
+`--latest=false`, so that GitHub's latest stays 2.x. When nothing newer passes, the row says why
+("Version 2.0.0 needs NEMESIS 1.17.2 or later, and this head unit has NEMESIS 1.16.7..."). Linked
+packages get the same check, and the root command repeats it for the whole batch before installing,
+counting the batch's own packages as installed. NEMESIS itself refuses unmet `depends` before it
+removes the installed version (exit 22; checked on 1.16.7), so Package Managers older than 1.3.10,
+which offer the latest release without this check, only get a failed install and keep the version
+they have. **Configure Other Software** links other
 packages, straight from their developers' GitHub releases, so a package needn't be in the NEMESIS
 Package Store. It asks for the user or organization first (`users/<name>`), typed or picked from
 the ones looked up before (root-side in `update-owners.properties`, written whole by

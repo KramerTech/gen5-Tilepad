@@ -47,6 +47,8 @@ final class Updater {
         String url, digest, inner;
         /** Tilepad only: its release signature. */
         String signature;
+        /** Why NEMESIS would refuse this release here (its depends: a newer NEMESIS, say), as a sentence; null when it wouldn't. */
+        String blocked;
         long size;
         String tag = "", notes = "";
         /** Not installed here: the release installs fresh. */
@@ -57,7 +59,7 @@ final class Updater {
             return SelfUpdate.version(installed) != null && SelfUpdate.compare(version, installed) > 0;
         }
         /** Newer (or not installed yet), and the release has what the root side checks it against. */
-        boolean installable() { return newer() && url != null && digest != null && (!id.equals(SelfUpdate.TILEPAD) || signature != null); }
+        boolean installable() { return newer() && blocked == null && url != null && digest != null && (!id.equals(SelfUpdate.TILEPAD) || signature != null); }
     }
     /** A Wi-Fi or clock problem: nothing is downloaded. settings: whether Wi-Fi settings can fix it. */
     static final class NetworkProblem extends IOException {
@@ -150,20 +152,48 @@ final class Updater {
         }
         return out;
     }
+    /**
+     * The newest Tilepad release this head unit can install. A newer one that NEMESIS would refuse
+     * here, such as Tilepad 2 on NEMESIS 1.16 (its depends asks for usb-handler 1.17.2, which carries
+     * NEMESIS's own version), is passed over for the newest one it would take. When none newer
+     * would, the newest is offered with the reason it can't be installed.
+     */
     private static Offer tilepad(Context c, String current) throws Exception {
-        JSONObject release = latest(c, current, TILEPAD_REPO);
-        Offer o = new Offer();
-        o.id = SelfUpdate.TILEPAD; o.name = "Tilepad"; o.repo = TILEPAD_REPO; o.installed = current;
-        release(o, release);
-        o.version = SelfUpdate.version(o.tag);
-        if (o.version == null) throw new Answer("GitHub's latest Tilepad release has no version number.");
-        JSONArray assets = release.optJSONArray("assets");
-        for (int i = 0; assets != null && i < assets.length(); i++) {
-            JSONObject a = assets.getJSONObject(i);
-            if (a.optString("name").equals(SelfUpdate.ZIP)) asset(o, a);
-            else if (a.optString("name").equals(SelfUpdate.SIGNATURE)) o.signature = a.optString("browser_download_url");
+        List<Offer> releases = new ArrayList<>();
+        JSONArray list;
+        try { list = array(c, current, "repos/" + TILEPAD_REPO + "/releases?per_page=20"); }
+        catch (Answer missing) { throw new Answer(TILEPAD_REPO + " has no published release."); }
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject release = list.getJSONObject(i);
+            if (release.optBoolean("draft") || release.optBoolean("prerelease")) continue;
+            Offer o = new Offer();
+            o.id = SelfUpdate.TILEPAD; o.name = "Tilepad"; o.repo = TILEPAD_REPO; o.installed = current;
+            release(o, release);
+            o.version = SelfUpdate.version(o.tag);
+            if (o.version == null) continue;
+            JSONArray assets = release.optJSONArray("assets");
+            for (int j = 0; assets != null && j < assets.length(); j++) {
+                JSONObject a = assets.getJSONObject(j);
+                if (a.optString("name").equals(SelfUpdate.ZIP)) asset(o, a);
+                else if (a.optString("name").equals(SelfUpdate.SIGNATURE)) o.signature = a.optString("browser_download_url");
+            }
+            releases.add(o);
         }
-        return o;
+        if (releases.isEmpty()) throw new Answer("GitHub has no Tilepad release with a version number.");
+        Collections.sort(releases, new Comparator<Offer>() {
+            @Override public int compare(Offer a, Offer b) { return SelfUpdate.compare(b.version, a.version); }
+        });
+        Map<String, String> installed = SelfUpdate.installedVersions(SelfUpdate.APPS, SelfUpdate.PACKAGES);
+        Offer newest = releases.get(0);
+        for (Offer o : releases) {
+            if (!o.newer()) break;
+            if (o.url == null) continue;
+            ZipProbe.Found f = ZipProbe.probe(new Remote(c, current, o.url, o.size), false);
+            String why = f == null ? null : SelfUpdate.unmet(f.descriptor, installed);
+            if (why == null) return o;
+            if (o.blocked == null) o.blocked = "Version " + o.version + " " + why;
+        }
+        return newest;
     }
     private static JSONObject latest(Context c, String current, String repo) throws Exception {
         try { return json(c, current, "repos/" + repo + "/releases/latest"); }
@@ -260,6 +290,8 @@ final class Updater {
             Offer o = new Offer();
             o.id = id; o.name = f.descriptor.getProperty("name", id); o.repo = repo; o.version = version; o.inner = f.inner;
             release(o, release); asset(o, a);
+            String why = SelfUpdate.unmet(f.descriptor, SelfUpdate.installedVersions(SelfUpdate.APPS, SelfUpdate.PACKAGES));
+            if (why != null) o.blocked = "Version " + version + " " + why;
             out.add(o);
             if (want != null) break;
         }
