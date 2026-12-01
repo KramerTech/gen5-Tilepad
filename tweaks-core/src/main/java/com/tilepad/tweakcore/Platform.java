@@ -24,8 +24,11 @@ public final class Platform {
         // framework files mean identical vehicle interfaces, whichever car the unit is in.
         Firmware.Release found = Build.VERSION.SDK_INT != 19 ? null : Firmware.vehicleRelease(
             Files.hash(new File("/system/framework/automotive.odex")), Files.hash(new File("/system/framework/automotive-service.odex")));
-        if (found == null)
-            throw new IOException("This firmware's vehicle interface isn't supported yet. Capture and submit a log to help add compatibility.");
+        if (found == null) {
+            String replaced = LivePatch.reason("/system/framework/automotive.odex", "/system/framework/automotive-service.odex");
+            throw new IOException(replaced != null ? replaced
+                : "This firmware's vehicle interface isn't supported yet. Capture and submit a log to help add compatibility.");
+        }
         return vehicle = found;
     }
     /** Climate Sync and Driver Only need dual-zone climate: the IONIQ 5's, which the EV6 and IONIQ 6 share (same DATC variant and options). */

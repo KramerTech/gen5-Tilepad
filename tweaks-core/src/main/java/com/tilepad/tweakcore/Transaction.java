@@ -59,11 +59,18 @@ public final class Transaction {
                 apply.run(old, delta ? next : null, true);
                 if (!pending.delete()) throw new IOException("Cannot retire failed transaction");
             } catch (Exception rollback) {
-                throw new IOException(failure.getMessage() + " Recovery is incomplete: " + rollback.getMessage()
-                    + ". Backups retained; use Restore from the USB uninstall bundle.", failure);
+                // Undoing usually fails for the same reason; say it once.
+                String undo = String.valueOf(rollback.getMessage()).equals(failure.getMessage()) ? ""
+                    : " Undoing the change failed too. " + sentence(rollback.getMessage());
+                throw new IOException(sentence(failure.getMessage()) + undo
+                    + " Tilepad will finish this change once the problem is fixed, and other settings can't be saved until then.", failure);
             }
-            throw new IOException(failure.getMessage() + " Previous settings and owned files were restored.", failure);
+            throw new IOException(sentence(failure.getMessage()) + " Previous settings and owned files were restored.", failure);
         }
         if (!pending.delete()) throw new IOException("Configuration saved; transaction cleanup will retry on next command");
+    }
+    private static String sentence(String message) {
+        String s = String.valueOf(message).trim();
+        return s.endsWith(".") || s.endsWith("!") || s.endsWith("?") ? s : s + ".";
     }
 }

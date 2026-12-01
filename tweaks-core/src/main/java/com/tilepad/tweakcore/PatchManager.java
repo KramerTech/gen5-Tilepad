@@ -151,9 +151,46 @@ public final class PatchManager {
         while (m.find()) if (LAYOUT.matcher(m.group(2)).matches() && !out.contains(m.group(2))) out.add(m.group(2));
         return out;
     }
+    /**
+     * A firmware update replaces the files Tilepad patched, so its backups of the old firmware's
+     * stock no longer belong to them. A file is taken as replaced when it is neither its backup
+     * nor Tilepad's own change, and it is the stock some recipe was made for, or the APK paired
+     * with the backup's stock has changed too (Tilepad never changes an APK). Its backup and
+     * journal go, and the file is treated as the new stock. Anything else that changed it, such
+     * as another mod, still stops a write.
+     */
+    private void retireReplaced() throws IOException {
+        File[] backed = new File(state, "files").listFiles();
+        File[] recipeFiles = recipes.listFiles();
+        if (backed == null || recipeFiles == null) return;
+        for (File dir : backed) {
+            File backup = new File(dir, "stock");
+            Properties j = Files.properties(new File(dir, "journal.properties"));
+            String path = j.getProperty("path", "");
+            if (path.isEmpty() || !backup.isFile() || !system.file(path).isFile()) continue;
+            String have = Files.hash(system.file(path)), was = Files.hash(backup);
+            if (have.equals(was) || have.equals(j.getProperty("current")) || have.equals(j.getProperty("next"))) continue;
+            boolean replaced = false;
+            for (File f : recipeFiles) {
+                if (!f.getName().endsWith(".properties")) continue;
+                Properties p = Files.properties(f);
+                if (!path.equals(p.getProperty("path"))) continue;
+                if (have.equals(p.getProperty("stockSha256"))) replaced = true;
+                else if (was.equals(p.getProperty("stockSha256")) && p.getProperty("apkPath") != null) {
+                    File apk = system.file(p.getProperty("apkPath"));
+                    if (apk.isFile() && !Files.hash(apk).equals(p.getProperty("apkSha256"))) replaced = true;
+                }
+            }
+            if (!replaced) continue;
+            File[] files = dir.listFiles();
+            if (files != null) for (File f : files) if (!f.delete()) throw new IOException("Cannot remove the old firmware's backup " + f);
+            if (!dir.delete()) throw new IOException("Cannot remove the old firmware's backup " + dir);
+        }
+    }
     public void apply(Config config, String boot) throws Exception { apply(config, null, boot); }
     public void apply(Config config, Config previous, String boot) throws Exception {
         if (previous != null && !config.staticChanged(previous)) return;
+        retireReplaced();
         // Validate and stage every affected target BEFORE remounting or writing any.
         List<Change> changes = new ArrayList<>();
         for (Properties p : targets(config)) {
@@ -171,11 +208,10 @@ public final class PatchManager {
             // Restoring needs only Tilepad's own backup and journal, so it works whichever release
             // made them: a recipe since changed or dropped, or a downgrade.
             boolean ownRecipe = stockHash.equals(p.getProperty("stockSha256"));
-            require(ownRecipe || !wanted, UNSUPPORTED);
+            require(ownRecipe || !wanted, unsupported(path));
             Properties j = Files.properties(journal);
             String have = Files.hash(current);
-            require(have.equals(stockHash) || have.equals(j.getProperty("current")) || have.equals(j.getProperty("next")),
-                "Another package changed " + path + ". Its file will not be overwritten; Tilepad's stock backup is retained.");
+            require(have.equals(stockHash) || have.equals(j.getProperty("current")) || have.equals(j.getProperty("next")), changed(path));
             byte[] desired = wanted ? transform(p, stock, config) : stock;
             // A firmware update may have replaced the APK: restore is allowed only
             // while the owning APK is still the exact one this optimized code belongs to.
@@ -202,7 +238,20 @@ public final class PatchManager {
             }
         } finally { system.finish(); }
     }
+    /** A file that's no recipe's stock: a firmware not supported yet, or another package's change. */
+    private static String unsupported(String path) {
+        String replaced = LivePatch.reason(path);
+        return replaced != null ? replaced : UNSUPPORTED;
+    }
+    static String changed(String path) {
+        String replaced = LivePatch.reason(path);
+        if (replaced != null) return replaced;
+        return "Something other than Tilepad has changed " + new File(path).getName() + " since Tilepad last patched it, "
+            + "so Tilepad won't overwrite it. If another package changes this file, uninstall that package first. "
+            + "Tilepad will keep its backup of the original file.";
+    }
     public void check(String id, Config config) throws Exception {
+        retireReplaced();
         Config trial = new Config((Properties) config.values.clone()); trial.set(id, "true");
         List<Properties> profiles = profiles();
         if (id.equals("tracks")) {
@@ -214,11 +263,11 @@ public final class PatchManager {
             if (!(p.containsKey(id) || (id.equals("tracks") && "tracks".equals(p.getProperty("kind"))))) continue;
             File stockFile = new File(state, "files/" + new File(p.getProperty("path")).getName() + "/stock");
             byte[] stock = Files.read(stockFile.isFile() ? stockFile : system.file(p.getProperty("path")));
-            require(Files.hash(stock).equals(p.getProperty("stockSha256")), UNSUPPORTED);
+            require(Files.hash(stock).equals(p.getProperty("stockSha256")), unsupported(p.getProperty("path")));
             Properties journal = Files.properties(new File(stockFile.getParentFile(), "journal.properties"));
             String current = Files.hash(Files.read(system.file(p.getProperty("path"))));
             require(current.equals(p.getProperty("stockSha256")) || current.equals(journal.getProperty("current")) || current.equals(journal.getProperty("next")),
-                "Another mod changed this file. Tilepad will not overwrite it.");
+                changed(p.getProperty("path")));
             if (p.containsKey("apkPath")) require(Files.hash(system.file(p.getProperty("apkPath"))).equals(p.getProperty("apkSha256")), "Unsupported paired APK");
             transform(p, stock, trial);
         }

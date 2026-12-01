@@ -215,6 +215,53 @@ public class TransactionPatchTest {
         transaction().commitFull(config());
         assertArrayEquals(original, Files.read(ops.file(right.getProperty("path"))));
     }
+    /** The firmware update replaced the patched file and its APK with the next release's stock (#60). */
+    private byte[] updateFirmware(boolean knownRecipe) throws Exception {
+        byte[] updated = original.clone(); updated[120] ^= 1;
+        Files.write(ops.file(right.getProperty("path")), updated);
+        Files.write(ops.file(right.getProperty("apkPath")), new byte[]{6});
+        if (knownRecipe) {
+            Properties next = (Properties) right.clone();
+            next.setProperty("stockSha256", Files.hash(updated)); next.setProperty("apkSha256", Files.hash(new byte[]{6}));
+            Files.store(new File(recipes, "right-next.properties"), next);
+        }
+        return updated;
+    }
+    @Test public void aFirmwareUpdateRetiresTheOldBackupAndPatchesTheNewStock() throws Exception {
+        transaction().commit(config("nav"));
+        byte[] updated = updateFirmware(true);
+        Properties next = Files.properties(new File(recipes, "right-next.properties"));
+        // Postinstall's reconcile after the update, then a change of setting.
+        manager.apply(transaction().load(), "boot-2");
+        assertArrayEquals(PatchManager.transform(next, updated, config("nav")), Files.read(ops.file(right.getProperty("path"))));
+        assertArrayEquals(updated, Files.read(new File(state, "files/RightScreenHome.odex/stock")));
+        transaction().commit(config("nav", "popover"));
+        assertArrayEquals(PatchManager.transform(next, updated, config("nav", "popover")), Files.read(ops.file(right.getProperty("path"))));
+        transaction().commitFull(config());
+        assertArrayEquals(updated, Files.read(ops.file(right.getProperty("path"))));
+    }
+    @Test public void aFirmwareUpdateWithNoRecipeYetStillRestores() throws Exception {
+        transaction().commit(config("nav"));
+        byte[] updated = updateFirmware(false);
+        try { transaction().commit(config("nav", "popover")); fail(); }
+        catch (IOException expected) { assertTrue(expected.getMessage(), expected.getMessage().contains("isn't supported yet")); }
+        transaction().commitFull(config());
+        assertArrayEquals(updated, Files.read(ops.file(right.getProperty("path"))));
+        assertFalse(new File(state, "files/RightScreenHome.odex").exists());
+    }
+    @Test public void anotherModsChangeIsRefusedOnceWithoutRepeating() throws Exception {
+        transaction().commit(config("nav"));
+        byte[] other = original.clone(); other[130] ^= 1;
+        Files.write(ops.file(right.getProperty("path")), other);
+        try { transaction().commit(config("nav", "popover")); fail(); }
+        catch (IOException expected) {
+            String m = expected.getMessage();
+            assertEquals(m, m.indexOf("RightScreenHome.odex"), m.lastIndexOf("RightScreenHome.odex"));
+            assertFalse(m, m.contains(".."));
+        }
+        assertArrayEquals(other, Files.read(ops.file(right.getProperty("path"))));
+        assertArrayEquals(original, Files.read(new File(state, "files/RightScreenHome.odex/stock")));
+    }
     @Test public void restoreWorksWithoutAnyRecipesButEnablingDoesNot() throws Exception {
         transaction().commit(config("consent", "nav", "tracks"));
         for (File f : recipes.listFiles()) assertTrue(f.delete());

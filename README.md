@@ -267,7 +267,14 @@ still as Tilepad set it. Media, call, contact, radio and driver-profile messages
 - **A tweak is unavailable.** Either your firmware isn't supported yet, or another mod has already
   changed the same file. Select the tweak to see which it is. For unsupported firmware, submit a
   compatibility report as described above. For another mod, turn off that mod's matching patch
-  first.
+  first. Tilepad 1.3 works with the files as the firmware ships them, so a tweak whose file another
+  NEMESIS 1.17 package replaces through LivePatch (ccNC for Gen5W does, for example) stays
+  unavailable while that package is installed.
+- **Tweaks shows an error after a firmware update.** A firmware update puts back the stock files
+  that Tilepad patched. From 1.3.9, Tilepad notices this and patches the new files with your
+  settings. On 1.3.8 or earlier, Tweaks can get stuck on an error about a changed file instead.
+  Install the latest Tilepad from its USB update bundle (`Tilepad-update-usb.zip` on the
+  [releases page](https://github.com/KramerTech/gen5-Tilepad/releases)) to clear it.
 - **Check for Updates fails.** It needs Wi-Fi with internet access, and the head unit's clock has
   to be set before GitHub's certificate can be checked. The message in Package Manager says which
   one is the problem.
