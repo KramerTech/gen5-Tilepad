@@ -121,5 +121,27 @@ has no `sed`, `awk` or `busybox`, and it must exit 10 when the layout is already
 - **Porter on a PC.** It builds from NEMESIS's source (`git archive origin/main "NEMESIS Source/porter"
   "NEMESIS Source/tools"` in `~/workspace/hmg_nemesis`), with `JAVA_LIBS` set to a folder holding
   Maven Central's smali, baksmali, dexlib2 and util 2.5.2, antlr-runtime 3.5.2 and stringtemplate
-  3.2.1, `ANDROID_JAR` set to an SDK platform's `android.jar`, and the SDK's `d8` on `PATH`. Its
-  selftest passes. Next: the host porting experiment under Testing.
+  3.2.1. `tools/livepatch/build_porter.sh` does this, with Tilepad's two helpers added to porter's
+  package (`Dis`, a dex as porter's smali; `Ov`, overrides). Its selftest passes.
+- **One pack ports to every archived image (the host experiment).** `tools/livepatch/corpus_port.py`
+  makes one dex pack from Tilepad 1's V015 recipes. It patches the captured V015 ODEX files as
+  Tilepad 1 does and deodexes them with porter. Then it ports the pack with porter's `device()` (the
+  code the head unit runs) to all 14 archived images, 28 app builds. Each result is disassembled and
+  compared with that image's own Tilepad 1 result:
+  - With no help, 22 of 28 port, and all 22 are identical to Tilepad 1's result apart from debug
+    line numbers. Porter refuses the other six with "target body differs from stock". These are the
+    builds where `firmware_patches.py` needed per-release `NAMES`: V012 (both apps), the nav method
+    on V014.010 and V014.011, and the consent class on the DN8 and KIA.USA V015 images.
+  - Four overrides cover them, one per distinct stock body (V014.010, V014.011 and V012 share the nav
+    one). `Ov` makes each from that build's Tilepad 1 result, in the pack's names. A patch that
+    returns at a method's entry gets only that return, without the dead stock body after it.
+  - 27 of 28 then port exactly. The 28th is V012's consent. Porter's name map for V012 shifts its
+    consent classes (V015's `G` is V012's `F`, and V012's `G` has no counterpart), so the override's
+    live code would build the wrong class. The pipeline catches this, leaves that override out, and
+    porter refuses the build instead of mis-porting it. Startup Pop-Up stays unavailable on V012 until
+    porter's name learning handles it (upstream) or 2.0 gets another way for that one build.
+  - Lesson: porter's reference check only checks that an override's references exist. So every
+    override must be proven on the build it came from before it ships, and `corpus_port.py` does that.
+    Merged edits (no override) are checked by porter itself.
+  - One resource ID is involved (`handleShow`'s `0x7f040006`). The logs carry no APKs, so every
+    build ported with V015's APK. A resource ID that moved on another build would need its APK.
