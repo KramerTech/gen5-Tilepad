@@ -180,7 +180,7 @@ public final class TweaksCommand {
     }
     private static Properties status(Config c, boolean verify) throws Exception {
         Properties out = (Properties) c.values.clone();
-        for (String key : new String[]{"region", "threshold", "driver", "wheel", "passenger", "driverLevel", "passengerLevel", "units", "homeLat", "homeLon"}) out.setProperty(key, c.get(key));
+        for (String key : new String[]{"region", "threshold", "driver", "wheel", "passenger", "driverLevel", "passengerLevel", "units", "ventLow", "ventMedium", "ventHigh", "ventUnits", "ventDriver", "ventPassenger", "homeLat", "homeLon"}) out.setProperty(key, c.get(key));
         String vehicleError = null;
         if (verify) try { Platform.requireVehicle(); } catch (Exception e) { vehicleError = e.getMessage(); }
         for (String id : Config.IDS) {
@@ -188,7 +188,7 @@ public final class TweaksCommand {
             String reason = "";
             try {
                 if (verify) {
-                    if (id.equals("dst") || id.equals("heaters") || id.equals("tracks") || id.equals("sync") || id.equals("driveronly")) {
+                    if (id.equals("dst") || id.equals("heaters") || id.equals("ventilation") || id.equals("tracks") || id.equals("sync") || id.equals("driveronly")) {
                         if (vehicleError != null) throw new IOException(vehicleError);
                     }
                     if (id.equals("sync") || id.equals("driveronly")) Platform.requireDualZone();
@@ -196,7 +196,7 @@ public final class TweaksCommand {
                     if (id.equals("projection")) ProjectionController.requireSupported();
                     else if (id.equals("chargeaway")) ScheduledCharging.requireSupported();
                     else if (id.equals("ota")) otaClient().check(c);
-                    else if (!id.equals("dst") && !id.equals("heaters") && !id.equals("sync") && !id.equals("driveronly")) Platform.patches().check(id, c);
+                    else if (!id.equals("dst") && !id.equals("heaters") && !id.equals("ventilation") && !id.equals("sync") && !id.equals("driveronly")) Platform.patches().check(id, c);
                 }
             } catch (Exception e) { reason = e.getMessage(); }
             out.setProperty("unavailable." + id, reason);
@@ -207,6 +207,11 @@ public final class TweaksCommand {
         if (verify && vehicleError == null) for (String key : new String[]{"driver", "passenger", "wheel"}) {
             Boolean fitted = TweaksRuntime.fitted(key);
             if (fitted != null) out.setProperty("fitted." + key, fitted.toString());
+        }
+        // ventilated.<seat>: whether the car reports that seat as ventilated; absent when it can't be read.
+        if (verify && vehicleError == null) for (String key : new String[]{"driver", "passenger"}) {
+            Boolean ventilated = TweaksRuntime.ventilated(key);
+            if (ventilated != null) out.setProperty("ventilated." + key, ventilated.toString());
         }
         // report: this firmware's compatibility report already on the USB drive, if anything is unavailable.
         boolean incompatible = false;
