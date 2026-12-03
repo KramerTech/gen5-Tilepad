@@ -232,11 +232,12 @@ public final class TweaksRuntime {
         if (!on) {
             heaterDrive++;
             if (heaterWaiting) { heaterWaiting = false; Platform.status("heaters", "Nothing was heated because the car was turned off before a valid outdoor temperature arrived."); }
+            if (ventilationWaiting) { ventilationWaiting = false; Platform.status("ventilation", "Nothing was ventilated because the car was turned off before a valid outdoor temperature arrived."); }
             Files.write(driveFile, (boot + " off").getBytes("UTF-8"));
             return;
         }
         // Still the drive this service already handled, after a restart of the service.
-        if (handled.equals(boot + " on")) { resumePassenger(); return; }
+        if (handled.equals(boot + " on")) { resumePassenger(); resumeVentilatedPassenger(); return; }
         // Mark even when off: enabling later applies from the NEXT car start,
         // and a service restart must never reapply heat over manual controls.
         Files.write(driveFile, (boot + " on").getBytes("UTF-8"));
@@ -248,6 +249,7 @@ public final class TweaksRuntime {
             heaterWaiting = true;
             heaterAttempt(heaterDrive, SystemClock.elapsedRealtime() + 120000L);
         }
+        beginVentilation();
     }
     private void heaterAttempt(final int drive, final long deadline) {
         handler.postDelayed(new Runnable() {
@@ -277,6 +279,7 @@ public final class TweaksRuntime {
                             if (!HeaterPolicy.cold(temperature, c.number("threshold"))) {
                                 Platform.status("heaters", "Skipped this drive: the outdoor temperature is at or above your threshold."); return;
                             }
+                            heatedDrive = drive;
                             StringBuilder outcome = new StringBuilder();
                             if (c.checked("driver") && fitted(outcome, "Driver seat", "driver"))
                                 heat(outcome, "Driver seat", "com.hkmc.micom.usm", "com.hkmc.usm.IUSMService", Platform.vehicle().usm.driverHeat, HeaterPolicy.seatRequest(c.number("driverLevel")));
@@ -355,6 +358,128 @@ public final class TweaksRuntime {
     private static void heat(StringBuilder out, String label, String service, String descriptor, int code, int value) {
         try { Platform.command(service, descriptor, code, value); out.append(label).append(": request accepted. "); }
         catch (Exception e) { out.append(label).append(": failed (may have partially applied): ").append(e.getMessage()).append(". "); }
+    }
+    /**
+     * Automatic Ventilation runs beside Automatic Heaters on the same car start (DRIVE_FILE,
+     * heaterDrive), with its own settings, passenger wait and status. A start never both heats and
+     * ventilates a seat: this waits for the heaters' reading of the drive, and leaves the seats
+     * alone when that reading or its own met the heaters' threshold.
+     */
+    private int heatedDrive = -1;
+    private boolean ventilationWaiting;
+    private void beginVentilation() throws Exception {
+        new File(Platform.STATE, VENTILATED_PASSENGER_FILE).delete();
+        ventilatedPassengerStatus = null; ventilatedPassengerIgnitionSeen = false;
+        if (TweaksCommand.load().enabled("ventilation")) {
+            Platform.status("ventilation", "The car was turned on. Waiting up to two minutes for a valid outdoor temperature.");
+            ventilationWaiting = true;
+            ventilationAttempt(heaterDrive, SystemClock.elapsedRealtime() + 120000L);
+        }
+    }
+    private void ventilationAttempt(final int drive, final long deadline) {
+        handler.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (drive != heaterDrive) return;
+                // The heaters are still waiting for their temperature: they decide first.
+                if (heaterWaiting) { ventilationAttempt(drive, deadline); return; }
+                try {
+                    locked(new Action() {
+                        @Override public void run() throws Exception {
+                            if (drive != heaterDrive) return;
+                            Config c = TweaksCommand.load();
+                            ventilationWaiting = false;
+                            if (!c.enabled("ventilation")) { Platform.status("ventilation", "Canceled before ventilating."); return; }
+                            Platform.requireVehicle();
+                            String dump = null; Double temperature = null;
+                            try { dump = Platform.exec("dumpsys", "com.hkmc.micom.datc"); temperature = HeaterPolicy.outsideC(dump); }
+                            catch (Exception unavailable) { }
+                            if (temperature == null) {
+                                if (SystemClock.elapsedRealtime() < deadline) { ventilationWaiting = true; ventilationAttempt(drive, deadline); }
+                                else Platform.status("ventilation", dump == null
+                                    ? "Skipped this drive: the climate service didn't become available within two minutes of the car being turned on."
+                                    : "Skipped this drive: no valid outdoor temperature arrived within two minutes of the car being turned on. The climate system last reported " + HeaterPolicy.reported(dump) + ".");
+                                return;
+                            }
+                            if (heatedDrive == drive || VentilationPolicy.heatingWins(c, temperature)) {
+                                Platform.status("ventilation", "Skipped this drive: it's cold enough for Automatic Heaters, and a drive never both heats and ventilates."); return;
+                            }
+                            int level = VentilationPolicy.level(c, temperature);
+                            if (level == 0) {
+                                Platform.status("ventilation", "Skipped this drive: the outdoor temperature is below your thresholds."); return;
+                            }
+                            StringBuilder outcome = new StringBuilder();
+                            if (c.checked("ventDriver") && ventilated(outcome, "Driver seat", "driver"))
+                                heat(outcome, "Driver seat (" + VentilationPolicy.levelName(level) + ")", "com.hkmc.micom.usm", "com.hkmc.usm.IUSMService", Platform.vehicle().usm.driverHeat, VentilationPolicy.seatRequest(level));
+                            ventilationOutcome = outcome.toString();
+                            // As with the heaters, the passenger seat waits for a buckled front passenger.
+                            if (c.checked("ventPassenger") && ventilated(outcome, "Passenger seat", "passenger")) {
+                                ventilationLevel = level;
+                                Files.write(new File(Platform.STATE, VENTILATED_PASSENGER_FILE), (Platform.boot() + " " + level + " " + ventilationOutcome).getBytes("UTF-8"));
+                                handler.removeCallbacks(ventilatedPassengerWatch); handler.post(ventilatedPassengerWatch);
+                            } else Platform.status("ventilation", outcome.length() == 0 ? "Skipped: no seats selected." : outcome.toString());
+                        }
+                    });
+                } catch (Exception e) { Platform.status("ventilation", "Skipped this drive: " + e.getMessage()); }
+            }
+        }, 3000);
+    }
+    /** Present while the passenger seat waits for a buckled passenger: "<boot id> <level> <driver outcome>". */
+    private static final String VENTILATED_PASSENGER_FILE = "ventilation-passenger";
+    private String ventilationOutcome = "";
+    private int ventilationLevel;
+    private boolean ventilatedPassengerIgnitionSeen;
+    private String ventilatedPassengerStatus;
+    private final Runnable ventilatedPassengerWatch = new Runnable() { @Override public void run() { watchVentilatedPassenger(); } };
+    /** A wait left by this boot, after a restart of this service. */
+    private void resumeVentilatedPassenger() {
+        try {
+            String[] saved = new String(Files.read(new File(Platform.STATE, VENTILATED_PASSENGER_FILE)), "UTF-8").split(" ", 3);
+            if (!saved[0].equals(Platform.boot())) { new File(Platform.STATE, VENTILATED_PASSENGER_FILE).delete(); return; }
+            ventilationLevel = Integer.parseInt(saved[1]); VentilationPolicy.seatRequest(ventilationLevel);
+            ventilationOutcome = saved.length > 2 ? saved[2] : "";
+            handler.removeCallbacks(ventilatedPassengerWatch); handler.post(ventilatedPassengerWatch);
+        } catch (Exception ignored) { }
+    }
+    private void watchVentilatedPassenger() {
+        try {
+            locked(new Action() {
+                @Override public void run() throws Exception {
+                    File pending = new File(Platform.STATE, VENTILATED_PASSENGER_FILE);
+                    if (!pending.isFile()) return;
+                    Config c = TweaksCommand.load();
+                    String stop = null;
+                    if (!c.enabled("ventilation") || !c.checked("ventPassenger")) stop = "Passenger seat: not ventilated (turned off in Tweaks).";
+                    else if (Platform.ignitionOn()) {
+                        ventilatedPassengerIgnitionSeen = true;
+                        if (ClimateController.passengerBuckled()) {
+                            StringBuilder outcome = new StringBuilder(ventilationOutcome);
+                            heat(outcome, "Passenger seat (" + VentilationPolicy.levelName(ventilationLevel) + ", front passenger buckled up)", "com.hkmc.micom.usm", "com.hkmc.usm.IUSMService", Platform.vehicle().usm.passengerHeat, VentilationPolicy.seatRequest(ventilationLevel));
+                            Platform.status("ventilation", outcome.toString().trim());
+                            pending.delete(); return;
+                        }
+                    } else if (ventilatedPassengerIgnitionSeen) stop = "Passenger seat: not ventilated (no one buckled up before the car was turned off).";
+                    if (stop != null) { Platform.status("ventilation", (ventilationOutcome + stop).trim()); pending.delete(); return; }
+                    String waiting = (ventilationOutcome + "Passenger seat: waiting for the front passenger to buckle up.").trim();
+                    if (!waiting.equals(ventilatedPassengerStatus)) { ventilatedPassengerStatus = waiting; Platform.status("ventilation", waiting); }
+                    handler.postDelayed(ventilatedPassengerWatch, 1000);
+                }
+            });
+        } catch (Exception e) {
+            // The belt or ignition couldn't be read yet (services starting): keep watching.
+            handler.postDelayed(ventilatedPassengerWatch, 5000);
+        }
+    }
+    /** Whether the car reports this seat as ventilated; trims differ, and the two front seats can too. */
+    private static boolean ventilated(StringBuilder out, String label, String key) {
+        Boolean ventilated = ventilated(key);
+        if (ventilated == null) out.append(label).append(": skipped (the car didn't say whether it's ventilated). ");
+        else if (!ventilated) out.append(label).append(": skipped (it isn't ventilated on this car). ");
+        return Boolean.TRUE.equals(ventilated);
+    }
+    /** The car's equipment signal for the driver or passenger seat: ventilated or not, or null if unreadable. */
+    static Boolean ventilated(String key) {
+        try { return VentilationPolicy.ventilated(Platform.integer("com.hkmc.micom.usm", "com.hkmc.usm.IUSMService", HeaterPolicy.fittedTransaction(Platform.vehicle().usm, key))); }
+        catch (Exception e) { return null; }
     }
     private interface Action { void run() throws Exception; }
     private static void locked(Action action) throws Exception {
