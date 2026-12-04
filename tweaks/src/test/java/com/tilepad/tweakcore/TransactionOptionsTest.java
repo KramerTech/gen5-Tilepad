@@ -29,9 +29,24 @@ public class TransactionOptionsTest {
         assertTrue(loaded.enabled("nav")); assertTrue(loaded.enabled("popover")); assertTrue(loaded.enabled("dst")); assertEquals("eu", loaded.get("region"));
         assertFalse(new File(state, "pending.properties").exists());
     }
+    @Test public void savesVentilationOptionsTheSameWayAndLeavesHeaterOptionsAlone() throws Exception {
+        Config saved = transaction.updateHeaterOptions("ventLow", "260", "ventMedium", "290", "ventHigh", "330", "ventUnits", "C", "ventDriver", "false", "ventPassenger", "true");
+        assertEquals(0, patchCalls);
+        assertEquals(260, saved.number("ventLow")); assertEquals(290, saved.number("ventMedium")); assertEquals(330, saved.number("ventHigh"));
+        assertEquals("C", saved.get("ventUnits")); assertFalse(saved.checked("ventDriver")); assertTrue(saved.checked("ventPassenger"));
+        Config loaded = transaction.load(); assertEquals(saved.values, loaded.values);
+        assertEquals(100, loaded.number("threshold")); assertEquals("F", loaded.get("units")); assertTrue(loaded.checked("driver")); assertFalse(loaded.checked("passenger"));
+        assertTrue(loaded.enabled("heaters")); assertFalse(loaded.enabled("ventilation"));
+        assertFalse(new File(state, "pending.properties").exists());
+        Properties before = loaded.values;
+        for (String[] pairs : new String[][]{{"ventilation", "true"}, {"ventHigh", "601"}, {"ventLow", "250", "ventUnits", "K"}, {"ventPassenger", "yes"}, {"ventLow"}}) {
+            try { transaction.updateHeaterOptions(pairs); fail(); } catch (IllegalArgumentException expected) { }
+            assertEquals(before, transaction.load().values);
+        }
+    }
     @Test public void cannotUseOptionsPathForAnyMasterSwitchOrDstRegion() throws Exception {
         Properties before = transaction.load().values;
-        for (String key : new String[]{"dst", "heaters", "consent", "tracks", "nav", "popover", "region", "unknown"}) {
+        for (String key : new String[]{"dst", "heaters", "ventilation", "consent", "tracks", "nav", "popover", "region", "unknown"}) {
             try { transaction.updateHeaterOptions("threshold", "106", key, "true"); fail(key); } catch (IllegalArgumentException expected) { }
             assertEquals(before, transaction.load().values);
         }
