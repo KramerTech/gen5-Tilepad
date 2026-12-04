@@ -17,7 +17,7 @@ public final class Transaction {
         if (pairs.length == 0 || pairs.length % 2 != 0) throw new IllegalArgumentException("Expected option/value pairs");
         Config next = load();
         for (int i = 0; i < pairs.length; i += 2) {
-            if (!Config.isHeaterOption(pairs[i])) throw new IllegalArgumentException("Not a heater option: " + pairs[i]);
+            if (!Config.isHeaterOption(pairs[i]) && !Config.isVentilationOption(pairs[i])) throw new IllegalArgumentException("Not a heater or ventilation option: " + pairs[i]);
             next.set(pairs[i], pairs[i + 1]);
         }
         if (!next.sameSettings(load())) Files.store(new File(state, "config.properties"), next.values);

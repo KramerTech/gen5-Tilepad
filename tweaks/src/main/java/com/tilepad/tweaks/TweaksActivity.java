@@ -198,7 +198,12 @@ public final class TweaksActivity extends Activity {
         // No heater fitted at all (this trim): say so instead of offering the tweak; no log can add it.
         boolean absent = item.id.equals("heaters") && "false".equals(audit.getProperty("fitted.driver"))
             && "false".equals(audit.getProperty("fitted.passenger")) && "false".equals(audit.getProperty("fitted.wheel"));
-        if (absent) note("This car doesn't have heated seats or a heated steering wheel, so this tweak doesn't apply.", false);
+        // Likewise Automatic Ventilation with neither front seat ventilated.
+        boolean unventilated = item.id.equals("ventilation") && "false".equals(audit.getProperty("ventilated.driver"))
+            && "false".equals(audit.getProperty("ventilated.passenger"));
+        absent |= unventilated;
+        if (unventilated) note("This car doesn't have ventilated seats, so this tweak doesn't apply.", false);
+        else if (absent) note("This car doesn't have heated seats or a heated steering wheel, so this tweak doesn't apply.", false);
         else checkbox(controls, item.title, item.id, enabled, ready && !busy && (enabled || (!checking && unavailable.isEmpty())));
         if (!absent && !enabled && checking && (ready || busy)) progress("Checking compatibility, please wait…");
         // A compatibility issue replaces everything else below the checkbox: only the issue, then the
@@ -264,6 +269,11 @@ public final class TweaksActivity extends Activity {
             if (item.id.equals("dst")) {
                 note("Daylight-saving schedule", false);
                 choice("region", new String[]{"us", "eu", "none"}, new String[]{"US / Canada", "Europe", "No daylight saving"});
+            } else if (item.id.equals("ventilation")) {
+                note("Ventilate the seats when the car is turned on and the outside temperature is at or above:", false);
+                ventilationThreshold("ventLow", "1 Low"); ventilationThreshold("ventMedium", "2 Medium"); ventilationThreshold("ventHigh", "3 High");
+                choice("ventUnits", new String[]{"F", "C"}, new String[]{"Fahrenheit (°F)", "Celsius (°C)"});
+                ventilatedSeat("ventDriver", "driver", "Driver seat"); ventilatedSeat("ventPassenger", "passenger", "Passenger seat");
             } else {
                 note("Turn the heaters on when the car is turned on and the outside temperature is at or below:", false);
                 LinearLayout temp = new LinearLayout(this); temp.setGravity(Gravity.CENTER_VERTICAL); temp.setPadding(dp(18), 0, dp(18), 0);
@@ -982,6 +992,15 @@ public final class TweaksActivity extends Activity {
         if (key.equals("passenger")) note(TweakInfo.PASSENGER_HEAT, false);
         if (level != null && config.checked(key)) choice(level, new String[]{"1", "2", "3"}, new String[]{"1 Low", "2 Medium", "3 High"});
     }
+    private void ventilatedSeat(String key, String seat, String label) {
+        // A seat this trim doesn't ventilate: nothing to choose, and nothing a log could add.
+        if ("false".equals(audit.getProperty("ventilated." + seat))) {
+            note("This car doesn't have a ventilated " + seat + " seat.", false); divider(controls);
+            return;
+        }
+        checkbox(controls, label, key, new Config(values).checked(key), ready && !busy);
+        if (seat.equals("passenger")) note(TweakInfo.PASSENGER_VENTILATION, false);
+    }
     private void choice(final String key, final String[] keys, String[] labels) {
         RadioGroup group = new RadioGroup(this); group.setOrientation(LinearLayout.VERTICAL);
         if (!key.equals("region")) group.setOrientation(LinearLayout.HORIZONTAL);
@@ -1050,6 +1069,24 @@ public final class TweaksActivity extends Activity {
         int next = config.get("units").equals("C") ? config.number("threshold") + delta * 10 : (int) Math.round(((Math.round(c * 9 / 5 + 32) + delta) - 32) * 50.0 / 9);
         save("set", "threshold", Integer.toString(Math.max(-400, Math.min(600, next))));
     }
+    /** One of Automatic Ventilation's thresholds: the level it selects, then the temperature between − and +. */
+    private void ventilationThreshold(final String key, String level) {
+        note(level + " at or above:", false);
+        LinearLayout temp = new LinearLayout(this); temp.setGravity(Gravity.CENTER_VERTICAL); temp.setPadding(dp(18), 0, dp(18), 0);
+        temp.addView(button("−", "Lower the " + level + " threshold", new View.OnClickListener() { @Override public void onClick(View v) { adjustVentilationThreshold(key, -1); } }), new LinearLayout.LayoutParams(dp(72), dp(60)));
+        TextView reading = text(ventilationThresholdLabel(key), 24, ink); reading.setGravity(Gravity.CENTER); temp.addView(reading, new LinearLayout.LayoutParams(0, dp(64), 1));
+        temp.addView(button("+", "Raise the " + level + " threshold", new View.OnClickListener() { @Override public void onClick(View v) { adjustVentilationThreshold(key, 1); } }), new LinearLayout.LayoutParams(dp(72), dp(60)));
+        controls.addView(temp); divider(controls);
+    }
+    private String ventilationThresholdLabel(String key) {
+        Config config = new Config(values); double c = config.number(key) / 10.0, f = c * 9 / 5 + 32;
+        return config.get("ventUnits").equals("F") ? String.format(Locale.US, "%.0f°F  (%.1f°C)", f, c) : String.format(Locale.US, "%.1f°C  (%.0f°F)", c, f);
+    }
+    private void adjustVentilationThreshold(String key, int delta) {
+        Config config = new Config(values); double c = config.number(key) / 10.0;
+        int next = config.get("ventUnits").equals("C") ? config.number(key) + delta * 10 : (int) Math.round(((Math.round(c * 9 / 5 + 32) + delta) - 32) * 50.0 / 9);
+        save("set", key, Integer.toString(Math.max(-400, Math.min(600, next))));
+    }
     private void refresh() {
         if (preview) { busy = false; ready = true; checking = false; render(); return; }
         busy = true;
@@ -1069,7 +1106,7 @@ public final class TweaksActivity extends Activity {
                 main.post(new Runnable() { @Override public void run() {
                     if (isFinishing()) return;
                     if (found != null) for (String key : found.stringPropertyNames())
-                        if (key.startsWith("unavailable.") || key.startsWith("fitted.") || key.equals("report")) audit.setProperty(key, found.getProperty(key));
+                        if (key.startsWith("unavailable.") || key.startsWith("fitted.") || key.startsWith("ventilated.") || key.equals("report")) audit.setProperty(key, found.getProperty(key));
                     checking = false; render();
                 } });
             }
