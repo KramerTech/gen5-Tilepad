@@ -93,10 +93,10 @@ final class TweakInfo {
         NAV,
         new TweakInfo("sync", "Maintain Climate Sync", "Locks the passenger temperature to yours, so the two sides never differ.", false, false,
             "Keeps the driver and passenger temperatures together. When the passenger temperature is changed, with the passenger buttons or the climate screen, the driver temperature is moved to the same setting and **Sync** is turned straight back on. Either side's buttons then adjust the whole cabin. If the driver temperature is changed while the driver side is still catching up, the driver's new setting wins and the passenger side follows it.\n\n"
-            + "Turning **Sync** off yourself in the climate settings pauses the lock, so you can set the two sides apart when you want to. The lock resumes when **Sync** is pressed again or the head unit restarts.\n\n"
+            + "Turning **Sync** off yourself in the climate settings pauses the lock, so you can set the two sides apart when you want to. The lock resumes when **Sync** is pressed again or the car is next turned on.\n\n"
             + "The passenger buttons are handled by the climate controller itself, not the head unit, so Tilepad follows each press rather than replacing it: you may see the two temperatures differ for a moment and **Sync** blink off and on. The driver temperature is moved one step at a time, the same as pressing its own buttons.\n\n"
             + "Driver Only is left alone, so this works alongside Automatic Driver Only. Takes effect immediately; no restart is needed. Turning the tweak off leaves the climate as it is.").states(
-            "The passenger and driver temperatures are locked together, and **Sync** stays on. Turning **Sync** off in the climate settings pauses the lock until **Sync** is pressed again or the head unit restarts.",
+            "The passenger and driver temperatures are locked together, and **Sync** stays on. Turning **Sync** off in the climate settings pauses the lock until **Sync** is pressed again or the car is next turned on.",
             "The passenger and driver temperatures can be set separately, as usual.",
             null,
             null),
