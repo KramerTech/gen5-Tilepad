@@ -7,8 +7,12 @@ import java.lang.reflect.Method;
 /**
  * Maintain Climate Sync and Automatic Driver Only on the car, on the tweaks looper. Climate changes arrive as
  * DATC listener callbacks. Ignition and the passenger belt have no working callback on this car,
- * so Automatic Driver Only reads them once a second by in-process Binder calls. Each time the car is
- * turned on it starts over; a short stop doesn't restart the head unit, so a boot isn't enough.
+ * so they are read once a second by in-process Binder calls. Each time the car is turned on both
+ * tweaks start over, as Automatic Heaters do; a short stop doesn't restart the head unit, so a boot
+ * isn't enough. The DATC service drops every report from the car while IGN1 is off
+ * (DATCService.onEvent, "ign1 off") and asks the car for its state again at IGN1 on
+ * (initialize_request), so neither the last reading nor the service's own dump is this drive's
+ * state at first: a drive starts from the service's state read once the car has answered.
  */
 final class ClimateController {
     private static final String DATC = "com.hkmc.micom.datc", DATC_IFACE = "com.hkmc.datc.IDATCService";
@@ -24,6 +28,8 @@ final class ClimateController {
     // followed by the next steps. With no reply within a second the state is re-read from the
     // service rather than assumed, and a request that changes nothing is retried at most twice.
     private static final long SETTLE_MS = 40, REPLY_SETTLE_MS = 0, REPLY_MS = 1000, POLL_MS = 1000;
+    // After the car is turned on, the time allowed for the car's answers to the DATC service's request.
+    private static final long DRIVE_SETTLE_MS = 5000;
     private static final int MAX_UNCHANGED = 3, MAX_STEPS = 40;
     private static final String DRIVER_ONLY_SET = "**Driver Only** is on for this drive. The passenger seat belt is being watched, and buckling it switches to **Sync**.";
     private static final String WAITING_CAR = "Waiting for the car and the climate to be on. **Driver Only** is set then, and the passenger seat belt is watched.";
@@ -38,6 +44,9 @@ final class ClimateController {
     private int stage, unchanged, steps;
     private String lastSent;
     private boolean awaiting;
+    /** The car was just turned on: nothing is acted on before driveSettledAt, and then on the service's state. */
+    private boolean driveStarting;
+    private long driveSettledAt;
     private Float driverC, passengerC;
     private IBinder datc;
     private final Binder token = new Binder(), listener = new Binder() {
@@ -89,18 +98,17 @@ final class ClimateController {
             Platform.status("driveronly", belted ? SYNCED
                 : stage == ClimatePolicy.STAGE_DRIVER_ONLY ? DRIVER_ONLY_SET
                 : WAITING_CAR);
-            handler.removeCallbacks(poll); handler.post(poll);
         }
-        if (!autoDriverOnly && auto) { handler.removeCallbacks(poll); Platform.status("driveronly", ""); }
+        if (!autoDriverOnly && auto) Platform.status("driveronly", "");
         auto = autoDriverOnly;
-        if (running() && !was) { unchanged = 0; connect(); }
-        if (!running() && was) disconnect();
+        if (running() && !was) { unchanged = 0; ignition = null; connect(); handler.removeCallbacks(poll); handler.post(poll); }
+        if (!running() && was) { handler.removeCallbacks(poll); disconnect(); }
         if (running()) schedule(SETTLE_MS);
     }
 
     private void disconnect() {
         handler.removeCallbacks(evaluate); handler.removeCallbacks(connect);
-        climate = null; driverC = passengerC = null; awaiting = false;
+        climate = null; driverC = passengerC = null; awaiting = false; driveStarting = false;
         if (datc == null) return;
         try { datc.unlinkToDeath(datcDied, 0); Platform.register(DATC, DATC_IFACE, DATC_UNREGISTER, listener, token); } catch (Exception ignored) { }
         datc = null;
@@ -125,27 +133,41 @@ final class ClimateController {
     }
 
     private void pollCar() {
-        if (!auto) return;
+        if (!running()) return;
         try {
             boolean on = Platform.ignitionOn();
             if (!on && !Boolean.FALSE.equals(ignition)) {
-                // The drive is over: the next car start is a new one, even across a restart of this service.
-                stage = ClimatePolicy.STAGE_NEW; belted = false; saveStage();
-                Platform.status("driveronly", "The car is off. **Driver Only** will be set again when the car is next turned on.");
+                driveOver();
+                if (auto) {
+                    // The next car start is a new drive, even across a restart of this service.
+                    stage = ClimatePolicy.STAGE_NEW; belted = false; saveStage();
+                    Platform.status("driveronly", "The car is off. **Driver Only** will be set again when the car is next turned on.");
+                }
             } else if (on && Boolean.FALSE.equals(ignition)) {
-                Platform.status("driveronly", "The car is on. **Driver Only** will be set as soon as the climate is on, and the passenger seat belt is being watched.");
-                schedule(0);
+                if (auto) Platform.status("driveronly", "The car is on. **Driver Only** will be set as soon as the climate is on, and the passenger seat belt is being watched.");
+                driveStarting = true; driveSettledAt = SystemClock.uptimeMillis() + DRIVE_SETTLE_MS;
+                schedule(DRIVE_SETTLE_MS);
             }
             ignition = on;
-            if (on && !belted && passengerBuckled()) {
+            if (auto && on && !belted && passengerBuckled()) {
                 belted = true;
                 Platform.status("driveronly", "The passenger seat belt was buckled, so the climate is switching to **Sync** for the rest of the drive.");
                 schedule(0);
             }
         } catch (Exception e) {
-            Platform.status("driveronly", "The car's ignition or seat belt couldn't be read, so nothing was changed. (" + e.getMessage() + ")");
+            if (auto) Platform.status("driveronly", "The car's ignition or seat belt couldn't be read, so nothing was changed. (" + e.getMessage() + ")");
         }
         handler.postDelayed(poll, POLL_MS);
+    }
+    /**
+     * The car was turned off. What this drive last saw is kept by nothing while it's off: forget it,
+     * with Maintain Climate Sync's catch-up and a Sync turned off by hand, and every request's retry count.
+     */
+    private void driveOver() {
+        handler.removeCallbacks(evaluate);
+        climate = null; driverC = passengerC = null; awaiting = false; driveStarting = false; traced = null;
+        unchanged = 0; steps = 0; lastSent = null;
+        if (sync) { always = new ClimatePolicy.AlwaysSync(); pauseShown = false; syncProblem = null; showSync(); }
     }
     /** The front passenger's seat belt switch; occupancy reads 0 on this car, so this is the presence signal. */
     static boolean passengerBuckled() throws Exception { return Platform.integer(HSCAN, HSCAN_IFACE, HSCAN_PASSENGER_BELT) == 1; }
@@ -200,6 +222,8 @@ final class ClimateController {
         boolean changed = climate == null || !climate.toString().equals(c.toString());
         if (changed) { unchanged = 0; syncProblem = null; }
         climate = c;
+        // The car was just turned on and is still answering, field by field: evaluate() reads the result.
+        if (driveStarting) return;
         if (sync) { always.observe(c, SystemClock.uptimeMillis()); reportPause(); showSync(); }
         // A repeat of the state our request was sent on isn't its reply. Wait for the change or the
         // timeout: sending Driver Only off again while the car is leaving it makes it drop Sync.
@@ -211,12 +235,19 @@ final class ClimateController {
     private void schedule(long delay) { handler.removeCallbacks(evaluate); handler.postDelayed(evaluate, delay); }
 
     private void evaluate() {
-        if (awaiting) {
-            // Our request got no callback: act on the service's real state, never a stale guess.
-            awaiting = false;
+        if (driveStarting) {
+            long wait = driveSettledAt - SystemClock.uptimeMillis();
+            if (wait > 0) { schedule(wait); return; }
+        }
+        if (awaiting || driveStarting) {
+            // Our request got no callback, or the car was just turned on: act on the service's real
+            // state, never a stale guess.
+            boolean starting = driveStarting, read = false;
+            awaiting = driveStarting = false;
             try {
                 ClimatePolicy.Climate now = ClimatePolicy.parseDump(Platform.exec("dumpsys", DATC));
                 if (now != null) {
+                    read = true;
                     driverC = now.driver; passengerC = now.passenger;
                     trace("dump", now);
                     if (climate == null || !climate.toString().equals(now.toString())) unchanged = 0;
@@ -224,6 +255,8 @@ final class ClimateController {
                     if (sync) { always.observe(now, SystemClock.uptimeMillis()); reportPause(); showSync(); }
                 }
             } catch (Exception ignored) { }
+            // Without a dump, the reports since the car was turned on, all from this drive, are used.
+            if (starting && !read && sync && climate != null) { always.observe(climate, SystemClock.uptimeMillis()); reportPause(); showSync(); }
         }
         if (!running() || climate == null || !climate.on) return;
         int action = ClimatePolicy.NONE;
