@@ -195,7 +195,13 @@ public final class Platform {
         return new Migration.Ops() {
             private boolean remounted;
             @Override public File file(String path) { return new File(path); }
-            @Override public boolean mounted(String path) { return replaced(path); }
+            // Any LivePatch copy, not only one shown now: with the overlays stepped aside (the USB cleanup)
+            // or before a restart, the real file is in view but still its copy's stock.
+            @Override public boolean mounted(String path) {
+                if (replaced(path)) return true;
+                try { return LivePatch.targetsIn(exec(LivePatchTweaks.NEMESIS, "livepatch", "status")).contains(path); }
+                catch (Exception e) { return true; }  // can't tell: leave it
+            }
             @Override public String underneath(String path) throws Exception { return stockHash(path); }
             @Override public void writable() throws Exception {
                 String mounts = new String(Files.read(new File("/proc/mounts")), "UTF-8");

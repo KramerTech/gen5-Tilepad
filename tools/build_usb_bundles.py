@@ -10,7 +10,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE_ID = "tilepad"
-ACTIONS = ("install", "update", "uninstall")
+ACTIONS = ("install", "update", "uninstall", "cleanup")
 # Enable Wireless Features, the Wi-Fi client Tilepad queues (WirelessFeatures.java): the NEMESIS
 # store's release, unchanged, from third_party/ (AGPL-3.0; its README says where the source is).
 # The package carries it under wireless/ with its license and the source of its one compiled file.
@@ -154,13 +154,15 @@ def main():
         copy_lf(ROOT / "nemesis-package/scripts/common.sh", scripts / "common.sh")
         copy_lf(ROOT / "usb/tilepad/lib.sh", scripts / "lib.sh")
         copy_lf(ROOT / f"usb/tilepad/{action}.sh", scripts / f"{action}.sh")
-        if action == "uninstall":
-            copy_lf(ROOT / "usb/tilepad/restore-tweaks.sh", scripts / "restore-tweaks.sh")
+        if action in ("uninstall", "cleanup"):
+            # Both work without the package (an update cut short): remove.sh and a runtime on the drive.
+            if action == "uninstall":
+                copy_lf(ROOT / "usb/tilepad/restore-tweaks.sh", scripts / "restore-tweaks.sh")
             copy_lf(ROOT / "nemesis-package/scripts/remove.sh", scripts / "remove.sh")
             recovery = scripts / "recovery"
             recovery.mkdir()
             shutil.copy2(apk, recovery / "Tilepad.apk")
-        if action != "uninstall":
+        if action in ("install", "update"):
             (usb / "packages").mkdir()
             shutil.copy2(package_zip, usb / f"packages/{PACKAGE_ID}.zip")
         (usb / "NEMESIS.data").write_bytes(

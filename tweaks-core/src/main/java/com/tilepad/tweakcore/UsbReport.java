@@ -160,7 +160,7 @@ final class UsbReport {
             state.append(id).append(' ').append(meta.get("package-version")).append(' ').append(meta.get(LivePatchTweaks.SOURCE)).append('\n');
         }
         List<String> oldBackups = Migration.kept(Platform.STATE);
-        if (!oldBackups.isEmpty()) state.append("\n[tilepad 1.3 backups kept] files 1.3 patched that the move to 2.0 couldn't put back\n");
+        if (!oldBackups.isEmpty()) state.append("\n[tilepad 1.3 backups kept] files 1.3 patched that the move to 2.0 couldn't put back (Tilepad-cleanup-usb.zip tries again)\n");
         for (String path : oldBackups) state.append(path).append('\n');
         out.put("state.txt", utf8(state.toString()));
         out.put("tilepad-service.log", utf8(capture(new Capture() { @Override public String run() throws Exception {

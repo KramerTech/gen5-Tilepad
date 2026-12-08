@@ -88,16 +88,14 @@ remove_stock_files() {
     sync
     system_restore
     # A folder another package adds a file to through LivePatch is a read-only overlay, which a plain
-    # remount leaves read-only for a descriptor 1.2+ package's hooks: step the overlays aside for this.
+    # remount leaves read-only for a descriptor 1.2+ package's hooks. Only the USB scripts step the
+    # overlays aside for that (remove_under_overlays, usb/tilepad/lib.sh): NEMESIS Manager asks
+    # before installing a package that can, so the package itself doesn't.
     STILL=
     for F; do in_stock "$F" && STILL="$STILL $F"; done
-    if [ -n "$STILL" ] && "$NEMESIS" remount rw --bypass-livepatch; then
-        for F in $STILL; do rm -f "$F"; done
-        sync
-        "$NEMESIS" remount ro
-    fi
+    [ -n "$STILL" ] && [ -n "$OVERLAY_REMOVE" ] && "$OVERLAY_REMOVE" $STILL
     for F; do
-        in_stock "$F" && { log "remove: FAILED: could not remove $F"; return 1; }
+        in_stock "$F" && { log "remove: FAILED: could not remove $F (Tilepad-cleanup-usb.zip can)"; return 1; }
     done
     log "remove: removed $*"
     return 0

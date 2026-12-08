@@ -213,7 +213,8 @@ package for each tweak that was on. NEMESIS installs them right after Tilepad
 and restarts the head unit once. A file Tilepad 1.3 can't safely put back (one a firmware update or
 another mod has changed since) is left as it is, and the support log lists it. If you set Wi-Fi
 up with Tilepad 1.3, NEMESIS's Enable Wireless Features takes that over in the same restart, and
-Wi-Fi keeps working.
+Wi-Fi keeps working. If the update's log says something of Tilepad 1.3 is still there, see
+*Moving from Tilepad 1 to Tilepad 2* under Troubleshooting.
 
 **Other NEMESIS packages.** Package Manager can also install and update other NEMESIS packages
 straight from their developers' GitHub releases, including packages that aren't in the NEMESIS
@@ -247,6 +248,7 @@ they depend on it. Uninstall those first there, or use the USB uninstaller, whic
 | `Tilepad-install-usb.zip` | A first install |
 | `Tilepad-update-usb.zip` | Updating an existing install, keeping your tiles |
 | `Tilepad-uninstall-usb.zip` | Removing Tilepad |
+| `Tilepad-cleanup-usb.zip` | Finishing the move from Tilepad 1 to Tilepad 2 if something of Tilepad 1 was left behind (see Troubleshooting) |
 | `tilepad.zip` | The NEMESIS package itself, for `nemesis install` over ADB. Don't extract it onto a drive |
 | `tilepad.zip.sig` | The package's signature, which Check for Updates verifies before installing |
 | `Tilepad.apk`, `Tweaks.apk` | The signed apps, for reference |
@@ -288,6 +290,18 @@ tweak's package (installed, queued or refused, and what LivePatch shows). Media,
 
 ## Troubleshooting
 
+- **Moving from Tilepad 1 to Tilepad 2 left something behind.** Updating to Tilepad 2 puts back
+  every system file Tilepad 1.3 changed and removes Tilepad 1.3's own copies of its apps. If a
+  file couldn't be handled during the update (another NEMESIS package had its folder in use, or
+  the update was cut short), the update's log or Tweaks → Support's log says so, and NEMESIS
+  packages that change the same files may refuse to install until it's fixed. Use
+  **`Tilepad-cleanup-usb.zip`** from the [latest release](https://github.com/KramerTech/gen5-Tilepad/releases/latest)
+  the same way as the USB install, with the car parked and after the head unit has restarted once
+  since the update. It finishes the move, writes `tilepad-cleanup.log` to the drive, and changes
+  nothing on a head unit still running Tilepad 1. It only touches what Tilepad 1.3 wrote itself,
+  never a file another NEMESIS package has a copy of, so it's safe to run again. Restart the head
+  unit afterwards. If its log still lists something as `LEFT`, open an issue with that log.
+  Removing Tilepad completely with `Tilepad-uninstall-usb.zip` also puts everything back.
 - **Holding ★ does nothing.** Open NEMESIS Manager → Services and check that `tilepad/longstar`
   is running.
 - **A tweak you changed hasn't taken effect.** Switching one of the tweaks that change system files

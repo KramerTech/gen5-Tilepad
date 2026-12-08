@@ -24,5 +24,8 @@ public class LivePatchTest {
             + "/system/usr/keylayout/daudio_x_base.kl unmounted\n/system/app/Tilepad.apk farmed\n";
         assertEquals(new java.util.HashSet<>(Arrays.asList("/system/priv-app/SystemUI.odex", "/system/app/RightScreenHome.odex", "/system/app/Tilepad.apk")),
             LivePatch.outputsIn(status));
+        // A copy that isn't shown now (stepped aside, before a restart) still has its stock file.
+        assertTrue(LivePatch.targetsIn(status).contains("/system/usr/keylayout/daudio_x_base.kl"));
+        assertEquals(4, LivePatch.targetsIn(status).size());
     }
 }
