@@ -29,12 +29,14 @@ is the one set to HOME); the same goes for its action.
 - **Manual battery preconditioning**, on cars that support it. One tap starts it and one tap stops
   it.
 - **Bundled Tweaks app**, opened from the permanent **Tweaks and Settings** tile beside
-  **Precondition**. It has eleven tweaks, and they all start off:
+  **Precondition**. It has twelve tweaks, and they all start off:
   - **Automatic Daylight Saving Time** keeps the head unit's daylight saving switch in step with
     your region.
   - **Skip Startup Safety Brief** goes straight past the confirmation screen when the head unit
     starts.
   - **Automatic Heaters** turns on the heaters you choose when you turn the car on in the cold.
+  - **Automatic Ventilation** turns on the ventilation of the seats you choose when you turn the
+    car on in warm weather, at Low, Medium or High by the outside temperature.
   - **Swap Steering-Wheel Track Buttons** makes the up button select the next track and the down
     button the previous one.
   - **Hide Right-Hand Nav Handle** hides the handle at the right edge of most screens, and also
@@ -263,7 +265,7 @@ firmware image. The supported images are USA Hyundai `V012.010.240822`, `V014.01
 `V015.012.260507 CE` and `V016.010.260903 CE` (the IONIQ 6's images), and USA Hyundai
 `V016.010.260903 HYUNDAI` (the Palisade's). These cover the IONIQ 5, IONIQ 6, EV6, Sonata, Palisade,
 Niro EV and Sorento, for example.
-Heaters that a trim doesn't have are skipped. How each tweak works, and what it changes, is
+Heaters that a trim doesn't have are skipped, and so are seats that aren't ventilated. How each tweak works, and what it changes, is
 explained in [docs/TWEAKS.md](docs/TWEAKS.md).
 
 **Submitting a compatibility report.** Open **Tweaks and Settings**, select an unavailable tweak,

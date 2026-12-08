@@ -19,7 +19,7 @@ def main():
     classes = ROOT / "build/tweaks-host-tests"
     classes.mkdir(parents=True, exist_ok=True)
     core = ROOT / "tweaks-core/src/main/java/com/tilepad/tweakcore"
-    sources = [core / (n + ".java") for n in ("Config", "Files", "DstRules", "HeaterPolicy", "LivePatch", "LivePatchTweaks", "Migration", "WirelessFeatures", "ClimatePolicy", "VehicleLocation", "ChargeAwayPolicy", "ProjectionPolicy", "CompatReport", "Firmware", "Transaction", "OtaClient", "SelfUpdate", "ZipProbe")]
+    sources = [core / (n + ".java") for n in ("Config", "Files", "DstRules", "HeaterPolicy", "VentilationPolicy", "LivePatch", "LivePatchTweaks", "Migration", "WirelessFeatures", "ClimatePolicy", "VehicleLocation", "ChargeAwayPolicy", "ProjectionPolicy", "CompatReport", "Firmware", "Transaction", "OtaClient", "SelfUpdate", "ZipProbe")]
     pure_names = ("AdbSnapshot", "TweaksSnapshot", "ConnectionSnapshot", "TileSpec", "TileOrder", "TileSupport", "GridMath", "PagedGridMath", "LabelWrap", "SearchFilter", "NemesisDescriptor", "PreconPresenter", "BatteryTemperature", "PreconditioningProfile", "PreconditioningSnapshot", "PreconditioningController", "VehiclePort", "OdexCode")
     # Tilepad 1.3's patcher, for the PC tools that check the recipes the LivePatch packs are made from.
     sources.append(ROOT / "tools/tweaks/PatchManager.java")
@@ -38,6 +38,7 @@ def main():
         names.append(relative[:-5].replace("/", "."))
     subprocess.run(["java", "-cp", str(classes) + os.pathsep + classpath, "org.junit.runner.JUnitCore", *names], check=True, cwd=ROOT)
     subprocess.run([sys.executable, str(ROOT / "tools/tweaks/test_install.py")], check=True, cwd=ROOT)
+    subprocess.run([sys.executable, str(ROOT / "tools/tweaks/test_heater_runtime.py")], check=True, cwd=ROOT)
     subprocess.run([sys.executable, str(ROOT / "tools/tweaks/test_travel_runtime.py")], check=True, cwd=ROOT)
     for fixture in ("test_temperature_binder.py", "test_service_rebind.py"):
         subprocess.run([sys.executable, str(ROOT / "tools/preconditioning" / fixture)], check=True, cwd=ROOT)
