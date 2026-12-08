@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# NEMESIS preinstall (root, cwd = staging dir). Refuses a fresh install while the original
+# NEMESIS preinstall (root, cwd = staging dir). Moves a car off Tilepad 1.3 (below). Refuses a fresh install while the original
 # Launchpad or HMG-API is still on the car, so installing from NEMESIS Manager is covered too,
 # not just the USB bundle. NEMESIS 1.16+ also refuses while either package is registered
 # (depends=!paytondev.launchpad,!hmgapi); this hook catches what that check can't see
@@ -20,4 +20,14 @@ refuse() {  # <name> <traces>
 }
 refuse "the original Launchpad (paytondev.launchpad)" "$(launchpad_traces)"
 refuse "HMG-API (hmgapi)" "$(hmgapi_traces)"
+# Moving from Tilepad 1.3, which NEMESIS has removed by now: LivePatch takes what is in /system as
+# stock, so the files 1.3's tweaks patched go back to their originals first, with this package's
+# runtime. The settings stay; postinstall installs the apps over 1.3's copies, removes those
+# copies, and queues a package for each file tweak that was on. Best effort: refusing here would
+# leave no Tilepad at all, so whatever can't be undone is logged and the backup kept.
+if [ -d "$TWEAKS_STATE/files" ]; then
+    RUNTIME=$PWD/app/Tilepad.apk
+    tweaks_runtime "$RUNTIME" migrate 2>&1 | while read LINE; do log "preinstall: from 1.3: $LINE"; done
+    rm -f "$(dex_cache "$RUNTIME")"
+fi
 exit 0

@@ -1,6 +1,6 @@
 #!/system/bin/sh
-# NEMESIS type=execute: first-time install of the Tilepad package (key-hold service
-# + /system/app/Tilepad.apk).
+# NEMESIS type=execute: first-time install of the Tilepad package (key-hold service, and the
+# Tilepad and Tweaks apps).
 . "${0%/*}/lib.sh"
 
 [ -f "$PKGZIP" ] || { say "FAIL: missing $PKGZIP"; finish 1; }
@@ -12,6 +12,8 @@ if pkg_installed; then
     finish 1
 fi
 run "$NEMESIS" install "$PKGZIP" || finish 1
+# The tweak packages postinstall queued: finished before the restart this asks for.
+run "$NEMESIS" queue run
 verify_installed
 RC=$?
 finish $RC

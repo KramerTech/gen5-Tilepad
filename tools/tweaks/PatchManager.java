@@ -5,7 +5,12 @@ import java.util.*;
 import java.util.regex.*;
 import java.util.zip.Adler32;
 
-/** Own-stock backups and a per-file write-ahead journal, shared by both right-panel switches. */
+/**
+ * PC only, not shipped: Tilepad 1.3's patcher, kept as the reference for the recipes in
+ * tools/tweaks/recipes that Tilepad 2's LivePatch packs are made from (corpus_port.py,
+ * tools/compat/patch_check.sh, tools/tweaks/verify_capture.py). Own-stock backups and a per-file
+ * write-ahead journal, shared by both right-panel switches.
+ */
 public final class PatchManager {
     public interface SystemOps {
         File file(String absolutePath);
@@ -239,13 +244,8 @@ public final class PatchManager {
         } finally { system.finish(); }
     }
     /** A file that's no recipe's stock: a firmware not supported yet, or another package's change. */
-    private static String unsupported(String path) {
-        String replaced = LivePatch.reason(path);
-        return replaced != null ? replaced : UNSUPPORTED;
-    }
+    private static String unsupported(String path) { return UNSUPPORTED; }
     static String changed(String path) {
-        String replaced = LivePatch.reason(path);
-        if (replaced != null) return replaced;
         return "Something other than Tilepad has changed " + new File(path).getName() + " since Tilepad last patched it, "
             + "so Tilepad won't overwrite it. If another package changes this file, uninstall that package first. "
             + "Tilepad will keep its backup of the original file.";

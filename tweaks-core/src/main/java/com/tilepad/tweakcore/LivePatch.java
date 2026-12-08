@@ -1,13 +1,13 @@
 package com.tilepad.tweakcore;
 
 import java.io.File;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.*;
 
 /**
- * NEMESIS 1.17's LivePatch mounts another package's patched copy of a /system file over the stock
- * one. Tilepad checks and patches the files as the firmware ships them, so a gate that sees a
- * mounted copy can't vouch for it, and says why instead of calling the firmware unsupported.
+ * NEMESIS 1.17's LivePatch shows a package's patched copy of a /system file instead of the stock
+ * one: Tilepad's own tweak packages and other packages' alike. A file gets a mount of its own, or,
+ * in a folder where a package adds a file, it is served from a read-only overlay ("farmed"), which
+ * /proc/mounts shows only as a mount on the folder. `nemesis livepatch status` lists both.
  */
 final class LivePatch {
     private LivePatch() { }
@@ -27,16 +27,14 @@ final class LivePatch {
         try { return mountedIn(new String(Files.read(new File("/proc/mounts")), "UTF-8"), paths); }
         catch (Exception e) { return new ArrayList<>(); }
     }
-    /** The reason a gate gives when another package has replaced one of its files, or null. */
-    static String reason(String... paths) { return reason(mounted(paths)); }
-    static String reason(List<String> mounted) {
-        if (mounted.isEmpty()) return null;
-        StringBuilder names = new StringBuilder();
-        for (int i = 0; i < mounted.size(); i++) {
-            if (i > 0) names.append(i == mounted.size() - 1 ? " and " : ", ");
-            names.append(new File(mounted.get(i)).getName());
+    /** The targets `nemesis livepatch status` lists as mounted or farmed: what is seen there is a LivePatch output. */
+    static Set<String> outputsIn(String status) {
+        Set<String> out = new HashSet<>();
+        for (String line : status.split("\n")) {
+            String t = line.trim();
+            int space = t.lastIndexOf(' ');
+            if (space > 0 && t.startsWith("/system/") && (t.endsWith(" mounted") || t.endsWith(" farmed"))) out.add(t.substring(0, space));
         }
-        return "Another NEMESIS package replaces " + names + " through LivePatch, so Tilepad can't check "
-            + (mounted.size() == 1 ? "it" : "them") + ". This tweak won't be available while that package is installed.";
+        return out;
     }
 }

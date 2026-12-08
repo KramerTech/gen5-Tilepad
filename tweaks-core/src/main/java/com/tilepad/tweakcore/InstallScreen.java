@@ -56,6 +56,7 @@ public final class InstallScreen {
         String[] ids = r.getProperty("update.items", "").split(",");
         boolean installing = "installing".equals(r.getProperty("update.state")), fresh = true;
         int current = -1, installed = 0;
+        String queue;
         List<Object[]> rows = new ArrayList<>();
         for (int i = 0; i < ids.length; i++) {
             String p = "update." + ids[i] + ".", state = r.getProperty(p + "state", "");
@@ -71,6 +72,10 @@ public final class InstallScreen {
         if (installing && current >= 0) {
             panel.show(Panel.title(fresh), "Installing " + r.getProperty("update." + ids[current] + ".name", ids[current])
                 + Panel.of(current, ids.length) + ". " + Panel.RESTART_NOTE, rows, false);
+        } else if (installed > 0 && (queue = SelfUpdate.finishing(LivePatchTweaks.jobs(LivePatchTweaks.QUEUE))) != null) {
+            // The script waits for NEMESIS's queue before the restart: not overdue yet.
+            restartingSince = 0;
+            panel.show("Finishing Up", queue + " " + Panel.RESTART_NOTE, rows, false);
         } else if (installed > 0) {
             if (restartingSince == 0) restartingSince = now;
             if (now - restartingSince < RESTART_MS) panel.show("Restarting", "Restarting the head unit to finish the install.", rows, false);

@@ -137,7 +137,7 @@ public final class SelfUpdate {
 
     /**
      * The core package NEMESIS rewrites at every start with its own version as package-version, so a
-     * package can require a NEMESIS release with {@code depends=usb-handler@>=1.17.2}.
+     * package can require a NEMESIS release with {@code depends=usb-handler@>=1.17.3}.
      */
     public static final String NEMESIS_CORE = "usb-handler";
     /** Every installed package as NEMESIS's depends sees it: id → package-version ("" when unreadable). */
@@ -153,7 +153,7 @@ public final class SelfUpdate {
     }
     /**
      * Why NEMESIS would refuse this package's depends on this head unit, as a sentence that starts
-     * after the package's name and version ("needs NEMESIS 1.17.2 or later..."), or null when it
+     * after the package's name and version ("needs NEMESIS 1.17.3 or later..."), or null when it
      * wouldn't. NEMESIS checks this before it removes the installed version, so the sentence only
      * saves a download and a failed install.
      */
@@ -492,8 +492,30 @@ public final class SelfUpdate {
             + "sync\n"
             // New APKs register at boot (docs/TWEAKS.md); when nothing installed, the screen stays up to say why.
             + "[ \"$ANY\" = 1 ] || exit 0\n"
+            // Tilepad's postinstall queues its tweak packages (built from the new files): let NEMESIS
+            // finish them first, or the restart would leave them interrupted.
+            + "/system/xbin/nemesis queue run > \"$D/queue.log\" 2>&1\n"
             + "sleep 2\n"
             + "/system/xbin/nemesis root 1000 -c 'setprop sys.powerctl reboot'\n").toString();
+    }
+
+    /**
+     * The install screen's text while NEMESIS's queue still holds work after the script's installs
+     * (the tweak packages Tilepad's postinstall queued, Enable Wireless Features), or null once nothing
+     * waits or runs. A LivePatch package is built for this car's software on the car, which takes
+     * minutes the first time, so the restart isn't overdue until the queue is done.
+     */
+    static String finishing(List<LivePatchTweaks.Job> queue) {
+        LivePatchTweaks.Job running = null; int left = 0;
+        for (LivePatchTweaks.Job j : queue) {
+            if (j.running()) { running = j; left++; }
+            else if (j.waiting()) left++;
+        }
+        if (left == 0) return null;
+        int after = left - (running == null ? 0 : 1);
+        String doing = running == null ? "NEMESIS has " + left + " more package" + (left == 1 ? "" : "s") + " to install"
+            : "NEMESIS is " + (running.action.equals("uninstall") ? "removing " : "installing ") + running.name + (after > 0 ? ", then " + after + " more" : "");
+        return doing + ". A package built for this car's software takes a few minutes the first time.";
     }
 
     /**

@@ -28,9 +28,8 @@ STAGE="$FIXTURE/stage"
 TWEAKS_STATE="$FIXTURE/state"
 BACKUP="$FIXTURE/backup"
 ADB_MARK="$BACKUP/adb.on"
-WIFI_RECORD="$BACKUP/wifi-client"
+OLD_WIFI_RECORD="$BACKUP/wifi-client"
 WIFI_XML="$FIXTURE/system/etc/permissions/android.hardware.wifi.xml"
-NEMESIS_APPS="$FIXTURE/apps"
 wifi_client_xml() {
     echo '<permissions>'
     echo '    <feature name="android.hardware.wifi" />'
@@ -46,6 +45,11 @@ getprop() { :; }
 log() { echo "$*"; }
 toast() { echo "$*"; }
 same_file() { cmp -s "$1" "$2"; }
+# Really in /system, as `nemesis livepatch stock` says: a <file>.lp marker stands for a LivePatch copy.
+in_stock() { [ -f "$1" ] && [ ! -f "$1.lp" ]; }
+# The apps, installed with pm (common.sh): each call is recorded, and APPS_FAIL=1 makes the install fail.
+install_apps() { echo install >> "$FIXTURE/app-calls"; [ "$APPS_FAIL" != 1 ]; }
+uninstall_apps() { echo uninstall >> "$FIXTURE/app-calls"; }
 file_size() { wc -c < "$1"; }
 system_free() { echo 100000000; }
 system_rw() { echo rw >> "$FIXTURE/mounts"; }
@@ -66,7 +70,9 @@ mv() {
         self.write("package/app/Tweaks.apk", b"new tweaks")
         self.write("system/app/Tilepad.apk", b"old launcher")
         self.write("system/app/TilepadTweaks.apk", b"old tweaks")
-        self.write("package/bin/tweaks.sh", b'echo "$*" > "$FIXTURE/restored"\n[ "$RESTORE_FAIL" != 1 ]\n')
+        # The runtime: `wireless install` answers WIRELESS_REPLY (queued unless set) and fails with WIRELESS_FAIL=1.
+        self.write("package/bin/tweaks.sh", b'if [ "$1" = wireless ]; then echo "$*" >> "$FIXTURE/wireless-calls"; echo "${WIRELESS_REPLY-queued}"; [ "$WIRELESS_FAIL" != 1 ]; exit; fi\n'
+                   b'echo "$*" > "$FIXTURE/restored"\n[ "$RESTORE_FAIL" != 1 ]\n')
 
     def write(self, name, content):
         path = self.base / name
@@ -100,13 +106,16 @@ mv() {
         stage = self.base / "pre"
         (stage / "scripts").mkdir(parents=True, exist_ok=True)
         common = (ROOT / "nemesis-package/scripts/common.sh").read_text()
-        for car in ("/data/hmgapi/", "/system/bin/", "/system/app/", "/data/nemesis/apps/"):
+        for car in ("/data/hmgapi/", "/system/bin/", "/system/app/", "/system/etc/", "/data/nemesis/apps/", "/data/nemesis/backup/"):
             common = common.replace(car, str(self.base) + car)
         common += '\nexport PATH="$HOST_PATH"\nNEMESIS="$FIXTURE/nemesis"\n'
         (stage / "scripts/common.sh").write_text(common)
         (stage / "scripts/preinstall.sh").write_text((ROOT / "nemesis-package/scripts/preinstall.sh").read_text())
         nemesis = self.base / "nemesis"
-        nemesis.write_text('#!/bin/sh\n[ "$1" = pkg-list ] && for id in $REGISTERED; do echo "$id|Name|0|application|1.0|x"; done\n')
+        # pkg-list, and livepatch stock: a file is in stock /system unless a <file>.lp marker says LivePatch shows it.
+        nemesis.write_text('#!/bin/sh\n[ "$1" = pkg-list ] && for id in $REGISTERED; do echo "$id|Name|0|application|1.0|x"; done\n'
+                           '[ "$1 $2" = "livepatch stock" ] && { [ -f "$3" ] && [ ! -f "$3.lp" ] && exit 0; exit 2; }\n'
+                           'echo "$*" >> "$FIXTURE/nemesis-calls"\nexit 0\n')
         nemesis.chmod(0o755)
         for name in files:
             self.write(name, b"x")
@@ -132,19 +141,46 @@ mv() {
         result = self.preinstall()
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
 
-    def test_install_places_both_apks_and_is_idempotent(self):
-        self.assertEqual(0, self.run_hook("postinstall.sh").returncode)
-        self.assertEqual(b"new launcher", (self.base / "system/app/Tilepad.apk").read_bytes())
-        self.assertEqual(b"new tweaks", (self.base / "system/app/TilepadTweaks.apk").read_bytes())
-        mounts = (self.base / "mounts").read_bytes()
-        self.assertEqual(0, self.run_hook("postinstall.sh").returncode)
-        self.assertEqual(mounts, (self.base / "mounts").read_bytes())
+    def test_preinstall_leaves_13s_wifi_client_for_postinstall(self):
+        xml = "system/etc/permissions/android.hardware.wifi.xml"
+        record = "data/nemesis/backup/tilepad/wifi-client"
+        self.write(xml, self.WIFI_XML)
+        self.write(record, b"date=x\nadded_xml=1\nold_wifi_state=1\n")
+        result = self.preinstall("tilepad")
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertTrue((self.base / record).exists())
+        self.assertEqual(self.WIFI_XML, (self.base / xml).read_bytes())
 
-    def test_second_apk_failure_restores_both_previous_versions(self):
-        self.assertNotEqual(0, self.run_hook("postinstall.sh", FAIL_SECOND="1").returncode)
-        self.assertEqual(b"old launcher", (self.base / "system/app/Tilepad.apk").read_bytes())
-        self.assertEqual(b"old tweaks", (self.base / "system/app/TilepadTweaks.apk").read_bytes())
-        self.assertTrue((self.base / "mounts").read_text().endswith("ro\n"))
+    def apps(self):
+        path = self.base / "app-calls"
+        return path.read_text() if path.exists() else ""
+
+    def test_postinstall_installs_the_apps_and_writes_nothing_under_system(self):
+        for name in ("system/app/Tilepad.apk", "system/app/TilepadTweaks.apk"):
+            (self.base / name).unlink()
+        self.assertEqual(0, self.run_hook("postinstall.sh").returncode)
+        self.assertEqual("install\n", self.apps())
+        self.assertFalse((self.base / "mounts").exists())
+        self.assertEqual([], [p for p in (self.base / "system").rglob("*") if p.is_file()])
+
+    def test_postinstall_needs_both_apks_in_the_package(self):
+        (self.base / "package/app/Tweaks.apk").unlink()
+        self.assertNotEqual(0, self.run_hook("postinstall.sh").returncode)
+
+    def test_postinstall_removes_tilepad_13s_apk_copies_once_the_apps_are_installed(self):
+        # Moving from 1.3: its copies are real files in /system/app, and go once pm has installed the
+        # apps over them. Something only a LivePatch package shows there isn't touched.
+        self.write("system/app/TilepadTweaks.apk.lp", b"")
+        result = self.run_hook("postinstall.sh")
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertFalse((self.base / "system/app/Tilepad.apk").exists())
+        self.assertTrue((self.base / "system/app/TilepadTweaks.apk").exists())
+
+    def test_postinstall_keeps_13s_copies_while_the_apps_couldnt_be_installed(self):
+        result = self.run_hook("postinstall.sh", APPS_FAIL="1")
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn("WARN: the apps aren't installed yet", result.stdout)
+        self.assertTrue((self.base / "system/app/Tilepad.apk").exists())
 
     def test_update_does_not_restore_tweaks_or_remove_either_apk(self):
         self.write("stage/NEMESIS.data", b"update")
@@ -199,7 +235,7 @@ mv() {
         (self.base / "restored").unlink()
         result = self.run_hook("postinstall.sh", RESTORE_FAIL="1")
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-        self.assertIn("WARN: tweak files not reconciled", result.stdout)
+        self.assertIn("WARN: tweak packages not queued", result.stdout)
         (self.base / "state").rmdir()
         (self.base / "restored").unlink()
         self.assertEqual(0, self.run_hook("postinstall.sh").returncode)
@@ -241,6 +277,7 @@ mv() {
     def test_real_uninstall_restores_tweaks_before_removing_apks(self):
         self.assertEqual(0, self.run_hook("preuninstall.sh").returncode)
         self.assertEqual("restore\n", (self.base / "restored").read_text())
+        self.assertEqual("uninstall\n", self.apps())
         self.assertFalse((self.base / "system/app/Tilepad.apk").exists())
         self.assertFalse((self.base / "system/app/TilepadTweaks.apk").exists())
 
@@ -345,28 +382,48 @@ mv() {
         self.assertEqual(0, self.run_hook("preuninstall.sh").returncode)
         self.assertNotIn("adb", self.props())
 
-    def test_uninstall_removes_the_wifi_client_tilepad_added(self):
+    def wifi_from_13(self, record=b"date=x\nadded_xml=1\nold_wifi_state=1\n", xml=None, **extra):
+        """postinstall on a car whose Tilepad 1.3 turned its Wi-Fi client on."""
+        self.write("system/etc/permissions/android.hardware.wifi.xml", xml or self.WIFI_XML)
+        self.write("backup/wifi-client", record)
+        result = self.run_hook("postinstall.sh", **extra)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        # Kept while it's only queued, for Tilepad's next start to finish if a restart cuts the queue short.
+        queued = extra.get("WIRELESS_REPLY", "queued") == "queued" and extra.get("WIRELESS_FAIL") != "1"
+        self.assertEqual(queued, (self.base / "backup/wifi-client").exists())
+        self.assertFalse((self.base / "backup/expected-wifi.xml").exists())
+        return result
+
+    def test_postinstall_hands_13s_wifi_client_to_enable_wireless_features(self):
+        # Queued, then 1.3's file goes, so LivePatch builds the feature file as a new one.
+        result = self.wifi_from_13()
+        self.assertEqual("wireless install\n", (self.base / "wireless-calls").read_text())
+        self.assertIn("Enable Wireless Features queued", result.stdout)
+        self.assertFalse((self.base / "system/etc/permissions/android.hardware.wifi.xml").exists())
+
+    def test_postinstall_keeps_13s_wifi_file_when_enable_wireless_features_cant_go_on(self):
+        result = self.wifi_from_13(WIRELESS_FAIL="1", WIRELESS_REPLY="Tweaks: Korea Projection can't be installed alongside Enable Wireless Features.")
+        self.assertIn("WARN: Tilepad 1.3's Wi-Fi client stays as it was: Korea Projection can't", result.stdout)
+        self.assertTrue((self.base / "system/etc/permissions/android.hardware.wifi.xml").exists())
+
+    def test_postinstall_keeps_a_wifi_file_13_didnt_write_or_enable_wireless_features_is_built_over(self):
+        # Installed already: its copy was built over 1.3's file, which has to stay.
+        self.wifi_from_13(WIRELESS_REPLY="installed")
+        self.assertTrue((self.base / "system/etc/permissions/android.hardware.wifi.xml").exists())
+        self.wifi_from_13(record=b"added_xml=0\nold_wifi_state=3\n")
+        self.assertTrue((self.base / "system/etc/permissions/android.hardware.wifi.xml").exists())
+        self.wifi_from_13(xml=b"<permissions>someone else's</permissions>\n")
+        self.assertTrue((self.base / "system/etc/permissions/android.hardware.wifi.xml").exists())
+
+    def test_postinstall_leaves_wifi_alone_without_13s_record(self):
+        self.write("system/etc/permissions/android.hardware.wifi.xml", self.WIFI_XML)
+        self.assertEqual(0, self.run_hook("postinstall.sh").returncode)
+        self.assertFalse((self.base / "wireless-calls").exists())
+        self.assertTrue((self.base / "system/etc/permissions/android.hardware.wifi.xml").exists())
+
+    def test_uninstall_leaves_the_wifi_client_to_enable_wireless_features(self):
         self.write("system/etc/permissions/android.hardware.wifi.xml", self.WIFI_XML)
         self.write("backup/wifi-client", b"date=x\nadded_xml=1\nold_wifi_state=1\n")
-        self.assertEqual(0, self.run_hook("preuninstall.sh").returncode)
-        self.assertFalse((self.base / "system/etc/permissions/android.hardware.wifi.xml").exists())
-        self.assertIn("persist.wifi.state=1", self.props())
-
-    def test_uninstall_keeps_a_wifi_client_it_did_not_add_or_that_changed(self):
-        self.write("system/etc/permissions/android.hardware.wifi.xml", self.WIFI_XML)
-        self.write("backup/wifi-client", b"added_xml=0\nold_wifi_state=3\n")
-        self.assertEqual(0, self.run_hook("preuninstall.sh").returncode)
-        self.assertTrue((self.base / "system/etc/permissions/android.hardware.wifi.xml").exists())
-        self.assertNotIn("wifi", self.props())
-        self.write("system/etc/permissions/android.hardware.wifi.xml", b"<permissions>someone else's</permissions>\n")
-        self.write("backup/wifi-client", b"added_xml=1\nold_wifi_state=3\n")
-        self.assertEqual(0, self.run_hook("preuninstall.sh").returncode)
-        self.assertTrue((self.base / "system/etc/permissions/android.hardware.wifi.xml").exists())
-
-    def test_uninstall_keeps_the_wifi_client_while_leafia_is_installed(self):
-        (self.base / "apps/hmg-leafia-plus").mkdir()
-        self.write("system/etc/permissions/android.hardware.wifi.xml", self.WIFI_XML)
-        self.write("backup/wifi-client", b"added_xml=1\nold_wifi_state=1\n")
         self.assertEqual(0, self.run_hook("preuninstall.sh").returncode)
         self.assertTrue((self.base / "system/etc/permissions/android.hardware.wifi.xml").exists())
         self.assertNotIn("wifi", self.props())

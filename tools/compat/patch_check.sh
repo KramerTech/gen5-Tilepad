@@ -27,7 +27,7 @@ MASK_NAMES=$(python3 -I -c 'import sys; sys.path.insert(0, "tools/tweaks"); impo
 print("yes" if sys.argv[1] in f.NAMES or sys.argv[2] in f.NAMES else "no")' "$REFS" "$NEWS")
 for side in ref new; do
     if [ $side = ref ]; then sys=$REF suffix=$REFS right=$REF_RIGHT osd=$REF_OSD; else sys=$NEW suffix=$NEWS right=$NEW_RIGHT osd=$NEW_OSD; fi
-    java -cp "$CLASSES:$WORK/classes" PatchCheck "$sys" nemesis-package/tweaks/patches "$WORK/patched-$side" \
+    java -cp "$CLASSES:$WORK/classes" PatchCheck "$sys" tools/tweaks/recipes "$WORK/patched-$side" \
         "consent-$suffix.properties" "right-$suffix.properties"
     # Resolve quickened calls against this image's dependencies: obfuscation can reorder vtables.
     mkdir -p "$WORK/odex-$side"

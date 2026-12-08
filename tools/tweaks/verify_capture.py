@@ -17,7 +17,7 @@ def main():
     parser.add_argument("--release", default="v015", help="Which release the capture is (default v015, the IONIQ 5 capture; a compatibility log's system/ folder works if it has the APKs)")
     parser.add_argument("--baksmali", type=Path, default=Path.home() / ".local/share/smali/baksmali-2.5.2.jar")
     args = parser.parse_args()
-    recipes = ROOT / "nemesis-package/tweaks/patches"
+    recipes = ROOT / "tools/tweaks/recipes"
     with tempfile.TemporaryDirectory(prefix="tilepad-recipes-") as directory:
         generated = Path(directory)
         subprocess.run([sys.executable, str(ROOT / "tools/tweaks/firmware_patches.py"), str(args.firmware), args.release, "--out", str(generated)], check=True)

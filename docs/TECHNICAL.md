@@ -5,10 +5,17 @@ see the [README](../README.md). The bundled tweaks are described in detail in [T
 
 ## What gets installed
 
-The NEMESIS package lives in `/data/nemesis/apps/tilepad/`. The installer places
-`/system/app/Tilepad.apk` and `/system/app/TilepadTweaks.apk`. NEMESIS runs one service,
-`tilepad/longstar`: the steering-wheel ★ hold reader, which also hosts the listeners of any enabled
-tweak.
+The NEMESIS package lives in `/data/nemesis/apps/tilepad/`. Postinstall installs its two APKs as
+ordinary apps with `pm install -r` (`install_apps` in `scripts/common.sh`), which keeps their data
+across updates, and the longstar service does the same at start if that couldn't run. Neither app
+needs a system permission. They aren't added to `/system/app` through LivePatch: a file added to a
+folder makes NEMESIS serve that folder as an overlay of symlinks, and Android 4.4 resolves apps'
+code through them, so RightScreenHome would load the stock odex next to its stock APK and ignore
+its patch, and a new APK's dex cache would be looked up under a path its app can't create (both
+seen on .23). Nothing is written to `/system`. Each file tweak that is on is a
+further LivePatch package, `tilepad.<tweak>`, which Tilepad builds on the car and NEMESIS installs
+([TWEAKS.md](TWEAKS.md)). NEMESIS runs one service, `tilepad/longstar`: the steering-wheel ★ hold
+reader, which also hosts the listeners of any enabled tweak.
 
 The ★ reader reads the head unit's key device, `daudio_<ro.product.device>`, and never grabs it
 or injects events. Hyundai runs the action Button settings assign to ★ (Home, for example) on the
@@ -71,19 +78,27 @@ the pinned profiles, imported fixes and validation are in
 
 Stock US firmware, and wireless CarPlay/Android Auto mods installed without their Wi-Fi client
 option (HMG Leafia Plus's `LEAFIA-WIFI-CLIENT`), use the radio only for the projection hotspot.
-Turning the client on does what Leafia's option does: it adds
-`/system/etc/permissions/android.hardware.wifi.xml` (Hyundai's Wi-Fi service and settings app read
-it as "client supported") and sets `persist.wifi.state=3` (client + wireless). It doesn't write
-`build.prop`; the persistent property survives reboots on its own. Android reads features at boot,
-hence the reboot. The root side is `nemesis-package/bin/wifi-client.sh`.
+Client mode needs `/system/etc/permissions/android.hardware.wifi.xml` (Hyundai's Wi-Fi service and
+settings app read it as "client supported") and `persist.wifi.state=3` (client + wireless). Tilepad
+doesn't write either. NEMESIS's own **Enable Wireless Features** (`wireless.projection`) adds both
+through LivePatch, along with the stock wireless projection features, and Tilepad's package carries
+an unchanged copy of it (`wireless/`, from `third_party/wireless.projection/`, with its AGPL-3.0
+license and the source of its one compiled file). So Tilepad and NEMESIS are all a car needs.
 
-- It's idempotent and never touches a file that's already there, so it can't fight Leafia. If
-  Leafia is installed later with its client option, it writes the same file. If Leafia was
-  installed first without it, Leafia's uninstall restores its snapshot and removes the client
-  again, and the tile offers it again.
-- Uninstalling Tilepad removes the file, if it's still exactly what Tilepad wrote, and puts
-  `persist.wifi.state` back. It leaves the client alone while HMG Leafia Plus is installed, since
-  Leafia's option uses the same file.
+- The Wi-Fi tile's **Turn on** runs `tweaks.sh wireless install` (`WirelessFeatures`), which queues
+  the copy with `nemesis queue add --move` and runs the queue, then says whether NEMESIS installed
+  it. Android reads features at boot, hence the reboot.
+- It's not a `depends`. Some projection packages can't live with Enable Wireless Features (Korea
+  Projection, the Genesis G70's and others declare `!wireless.projection`); Tilepad installs beside
+  them, and the tile says which package is in the way before anything is queued, from both sides'
+  `depends`. A unit without Wi-Fi never gets it.
+- Tilepad 1.3's Wi-Fi tile wrote the feature file into `/system` itself. On a car moving from 1.3
+  with its record (`backup/tilepad/wifi-client`), postinstall queues the copy, then removes 1.3's
+  file if it's still exactly what 1.3 wrote, so LivePatch builds the feature file as a new one.
+  The order matters: once Enable Wireless Features' copy is built over 1.3's file, that file has to
+  stay, because LivePatch skips an output whose stock file changed (`row_ok` in its
+  `livepatch.c`). When the copy can't go on, 1.3's file stays and Wi-Fi works as before.
+- Uninstalling Tilepad leaves Enable Wireless Features and the Wi-Fi client as they are.
 
 ## ADB over Wi-Fi
 
@@ -167,8 +182,10 @@ ships in a release, and no firmware files are committed.
 | `Preconditioning*`, `OemVehicleClient`, `VehiclePort` | Launchpad backend updates adapted to Tilepad's existing service and tile flow |
 | `longstar/*` | the steering-wheel ★ hold service (evdev reader that never grabs or injects, hold timing, `StarHold`: the car's ★ action during a hold) |
 | `RootShell` | `nemesis root -c` (what NEMESIS Manager uses) |
-| `nemesis-package/bin/wifi-client.sh` | root side of *turn on Wi-Fi* (run through `RootShell`) |
+| `third_party/wireless.projection/` | NEMESIS's Enable Wireless Features, which the Wi-Fi tile installs (AGPL-3.0, unchanged) |
 | `tweaks/` | standalone Android settings APK, checkbox rows, help and option pages |
-| `tweaks-core/` | shared in-process listeners, OEM adapters, config and reversible patch transactions |
-| `nemesis-package/tweaks/patches/` | tiny, exact-file-gated recipes; no OEM APK/ODEX shipped |
+| `tweaks-core/` | shared in-process listeners, OEM adapters, config transactions, the tweak packages (`LivePatchTweaks`) and the move from 1.3 (`Migration`) |
+| `livepatch/` | each tweak package's files: fingerprint dex packs and the track swap tool |
+| `tools/livepatch/` | building porter and the packs, and porting them to every archived image (development only) |
+| `tools/tweaks/recipes/` | Tilepad 1's exact-file recipes, the reference the packs are made from (not shipped) |
 | `tools/compat/` | compatibility-log checks (development only) |

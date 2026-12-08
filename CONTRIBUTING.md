@@ -82,8 +82,11 @@ useful it is.
 Uninstalling Tilepad has to put the car back exactly the way it was. `nemesis-package/scripts/remove.sh`
 is the whole uninstall, and anything your change creates or changes has to be undone there:
 
-- Before changing a system file, keep a verified backup of the stock file, and restore from that
-  backup, not from a recipe, so a restore still works after a recipe changes or disappears.
+- Never write a system file. A change to one is a NEMESIS LivePatch package (`[patch.N]`,
+  `[file.N]`), so uninstalling it shows the stock file again, and NEMESIS checks it against the
+  firmware at every start. Never add a file to an app folder that way (docs/LIVEPATCH.md, Gates):
+  apps are installed with pm. A file tweak is its own package (`LivePatchTweaks`), and the tweak
+  packages depend on Tilepad, so they go first on uninstall.
 - Anything that must survive an update has to live outside the apps' data, because every NEMESIS
   update uninstalls and reinstalls the APKs and replaces `/data/nemesis/apps/tilepad/`. Put it under
   `/data/nemesis/backup/tilepad/` or `/data/nemesis/backup/tilepad-tweaks/`, with the existing
@@ -95,21 +98,27 @@ is the whole uninstall, and anything your change creates or changes has to be un
   unchanged since Tilepad added it.
 - Turning a tweak off restores exactly what turning it on changed, and leaves every other tweak as
   it was.
-- An interrupted install, update or write must not leave the car half-patched. Follow the existing
-  journal and rollback code rather than writing files directly.
+- An interrupted install, update or switch must not leave the car half-patched. Hand tweak
+  packages to NEMESIS's queue, which resumes or discards an interrupted job, rather than installing
+  them from a running job.
 
 ### Never touch what isn't Tilepad's
 
-- Patch only files whose exact hash is known. Never loosen a hash check to make another car or
-  firmware pass; support for a new firmware is added as its own entry in `Firmware.java`.
-- If another mod has already changed a file, show the tweak as unavailable. Don't adopt or
-  overwrite someone else's patch.
+- Gate vehicle calls on the exact firmware hashes (of the stock file under any LivePatch output).
+  Never loosen a hash check to make another car or firmware pass; support for a new firmware is
+  added as its own entry in `Firmware.java`.
+- A dex pack ports to a build only when its method bodies match, or an override proven on that
+  build (`tools/livepatch/corpus_port.py`) covers it; NEMESIS refuses anything else. If another
+  package already changes the same code, NEMESIS refuses the tweak's package; show its reason.
+  Don't adopt or overwrite someone else's patch.
 - With a tweak off, the car behaves exactly as stock. The ★ reader never grabs the key device or
   injects key presses. During a ★ hold, which is Tilepad's, it may ask the car to skip the ★ action
   from Button settings, and it allows that action again as soon as the hold is over (at the latest
   after 2 minutes). A short press is never touched.
 - Don't commit firmware, ODEX or APK files from the car, disassembly, or raw vehicle logs. Patch
-  recipes hold only hashes, offsets and the few bytes they replace.
+  recipes hold only hashes, offsets and the few bytes they replace; LivePatch packs hold
+  fingerprints, the changed lines and the few overrides that were proven on their build (README,
+  License).
 
 ### Safety on the road
 
