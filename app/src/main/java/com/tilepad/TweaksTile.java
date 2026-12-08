@@ -2,8 +2,15 @@ package com.tilepad;
 
 /** Uses the same glyph, status pill and text rows as Wi-Fi, ADB and Precondition. */
 final class TweaksTile extends StatusTile {
+    /** Tilepad's own version after the counts ("1 off • V2.0.0"), so it's clear which release is installed. */
+    private final String version;
+
     TweaksTile(Ui ui, TileSpec spec, EditListener edits) {
         super(ui, spec, edits, Glyph.Kind.TWEAKS, "Tweaks and Settings");
+        String v = null;
+        try { v = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0).versionName; }
+        catch (android.content.pm.PackageManager.NameNotFoundException ignored) { }
+        version = v == null ? "" : "V" + v;
         bind(TweaksSnapshot.checking());
     }
     void bind(TweaksSnapshot s) {
@@ -15,8 +22,9 @@ final class TweaksTile extends StatusTile {
         show(headline, checking ? "Checking…" : s.problem != null ? "Unavailable"
             : s.enabled == 0 ? "None enabled" : s.enabled == s.total ? "All enabled" : s.enabled + " enabled");
         headline.setTextColor(s.on() ? Ui.ACCENT : Ui.TEXT);
-        show(detail, s.enabled < 0 ? "" : s.enabled == 0 ? s.total + " available"
-            : s.enabled == s.total ? s.total + " tweaks" : (s.total - s.enabled) + " off");
+        String counts = s.enabled < 0 ? "" : s.enabled == 0 ? s.total + " available"
+            : s.enabled == s.total ? s.total + " tweaks" : (s.total - s.enabled) + " off";
+        show(detail, counts.isEmpty() || version.isEmpty() ? counts + version : counts + " • " + version);
         show(meta, "Tap to manage");
         setContentDescription("Tweaks and Settings, " + (s.enabled >= 0 ? (s.on() ? "on, " : "off, ") + s.enabled + " of " + s.total + " enabled" : checking ? "checking" : s.problem));
     }
