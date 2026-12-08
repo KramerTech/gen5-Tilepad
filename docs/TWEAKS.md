@@ -15,13 +15,13 @@ The count is read when the launcher resumes through the lightweight root
 the launcher is closed, or claim that unknown settings are off. Counts refer to
 enabled selections, including any file changes waiting for a restart.
 
-All eleven tweaks start **off**. Under each checkbox a sentence or two describes the current state;
+All twelve tweaks start **off**. Under each checkbox a sentence or two describes the current state;
 file tweaks say when a change still waits for a head-unit restart (the runtime records
 which file tweaks were configured when the boot began, `applied.<id>`, and `settings`
 reports `pending.<id>`). The app follows the stock EV Settings layout: a
 centered title without search, a scrolling list of tweak names on the left, the
 selected tweak's checkbox and options in the middle, and its full explanation
-on the right. Each pane scrolls independently. DST and heater options appear
+on the right. Each pane scrolls independently. DST, heater and ventilation options appear
 when enabled and save immediately. The installed EV Settings row and checkbox
 drawables are loaded at runtime when available; no OEM assets are bundled.
 The fallback follows the same dimensions, colors and typography. Selection is
@@ -45,21 +45,23 @@ changes, and failures reconcile against persisted settings.
 
 The root `update KEY VALUE …` command validates the complete batch, commits it,
 and returns settings in the same invocation. Unchanged settings do nothing.
-Heater options, heater enablement, and DST schedule changes use an atomic config
-write. Vehicle validation runs only when enabling a vehicle feature or changing an
-enabled DST schedule. DST disable retains its restoration transaction. File switches
-queue only the affected tweak packages (below). Recovery persists this scope, while
-legacy pending transactions and explicit Restore reconcile every tweak package.
+Heater and ventilation options, their enablement, and DST schedule changes use an atomic config
+write. Vehicle validation runs only when enabling a vehicle feature or changing an enabled DST
+schedule. DST disable retains its restoration transaction. File switches queue only the affected
+tweak packages (below). Recovery persists this scope, while legacy pending transactions and
+explicit Restore reconcile every tweak package.
 The diagnostic `status` command still audits compatibility. The listener ignores
 config edits that do not change DST, avoiding unnecessary OEM calls and state-lock
 contention. No long-lived root server or additional background service was added.
-The older heater-only `options` command remains supported for compatibility.
+The older heater-only `options` command remains supported for compatibility, and
+takes Automatic Ventilation's options too.
 
 | Switch | Behavior | Extra settings | Restart |
 | --- | --- | --- | --- |
 | Automatic Daylight Saving Time | Synchronizes the OEM DST flag and Date/Time checkbox | US/Canada, Europe, or none | No |
 | Skip Startup Safety Brief | Uses the OEM agreement path instead of building the consent screen at boot; every later request (driver picker, profile password, post-update notice) still opens it | None | Yes |
 | Automatic Heaters | One request to selected heaters each time the car is turned on in the cold; the passenger seat waits for the front passenger's belt (polled once a second until the car is turned off); never continuously overrides manual settings | Threshold, °F/°C, driver/wheel/passenger checkboxes, independent seat levels 1–3 | Next car start |
+| Automatic Ventilation | One ventilation request to selected seats each time the car is turned on in warm weather, at Low, Medium or High by the highest threshold the outside temperature reaches; only seats the car reports as ventilated; the passenger seat waits for the front passenger's belt as it does for the heaters; nothing is ventilated on a start that meets Automatic Heaters' threshold while that tweak is on; never continuously overrides manual settings | Low/Medium/High thresholds, °F/°C, driver/passenger checkboxes, all its own | Next car start |
 | Swap Steering-Wheel Track Buttons | Reverses keys 34/35; up advances, down goes back | None | Yes |
 | Hide Right-Hand Nav Handle | Forces the stock handle controller's hidden path, and keeps Split Screen off (the handle is its only off switch); shown under the pop-over entry and always on while the pop-over is disabled | None | Yes |
 | Disable Right-Hand Pop-Over | Blocks the shared right-side OSD request path and renderer | None | Yes |
@@ -127,6 +129,11 @@ service, boot receiver, alarm receiver, or store/broker dependency.
   it is recorded so enabling later applies at the next car start. A longstar
   restart cannot reapply heat over a manual adjustment. A timeout status quotes the
   last raw and decoded outdoor-temperature values the climate service reported.
+- Automatic Ventilation starts from the same ignition reading and car-start record,
+  with no watcher of its own, and waits for the temperature the same way. While
+  Automatic Heaters is still waiting for its temperature, ventilation waits for that
+  decision instead of reading ahead of it. Its passenger wait is its own
+  (`ventilation-passenger`), polled once a second like the heaters'.
 - Maintain Climate Sync and Automatic Driver Only share one DATC status listener (event-driven).
   Ignition and the passenger belt have no working callback on this car, so they
   read them with in-process Binder getters once a second (the belt only for
@@ -179,6 +186,19 @@ The verified commands are `IUSMService` 213/214 for driver/passenger seats and
 `IVRService` 16 for the actual steering-wheel actuator. Seat request values are
 6/7/8 for Low/Medium/High, not literal 1/2/3. An accepted Binder request is reported
 as a request; the app does not claim it proves physical heating.
+
+Automatic Ventilation keeps its own settings: three thresholds (`ventLow`,
+`ventMedium`, `ventHigh`, defaults 27.0, 30.0 and 32.0 °C) stored in tenths of a
+degree Celsius, its own display unit (`ventUnits`) and its own seats (`ventDriver`,
+`ventPassenger`). A temperature at or above a threshold reaches it, and the highest
+threshold reached picks the level. It sends the same `IUSMService` seat requests as
+the heaters with the ventilation values 3/4/5 for Low/Medium/High, and only to a
+seat whose equipment signal (below) reads 6, heated and ventilated. The two tweaks
+work with or without each other, but one start never both heats and ventilates:
+with Automatic Heaters on, a start whose temperature is at or below the heater
+threshold (possible only when the thresholds overlap) ventilates nothing, including
+when the temperature crosses that threshold between the two tweaks' readings.
+Disabling it does not switch off ventilation that is already running.
 
 ## Climate tweak details
 
@@ -549,6 +569,11 @@ Features a trim or model can lack are checked on the car itself:
   `FrontSeatHeat_DrvOption`, `FrontSeatHeat_AstOption`, `SWRC_SteeringwheelHeatingOpt`: 0x245,
   0x246 and 0x241 from V015 on, 0x243, 0x244 and 0x23f on V012 and V014); a heater that reads 0 is skipped and the Tweaks screen
   says so. An unreadable signal also skips that heater.
+- Automatic Ventilation reads the two seat signals the same way before each request. A seat
+  is ventilated only where its signal reads 6 (heated and ventilated); any other value, or an
+  unreadable signal, skips that seat and the Tweaks screen says so. `status` reports
+  `ventilated.driver` and `ventilated.passenger`, and with neither seat ventilated the page
+  says the tweak doesn't apply instead of offering it.
 - Maintain Climate Sync and Driver Only need dual-zone climate, so they also require a
   `wp_daudioplus_neev*` (IONIQ 5), `wp_daudioplus_cvev*` (EV6) or `wp_daudioplus_ceev*` (IONIQ 6) device until a log shows another
   model's climate.
