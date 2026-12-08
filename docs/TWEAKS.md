@@ -136,10 +136,11 @@ service, boot receiver, alarm receiver, or store/broker dependency.
   decision instead of reading ahead of it. Its passenger wait is its own
   (`ventilation-passenger`), polled once a second like the heaters'.
 - Maintain Climate Sync and Automatic Driver Only share one DATC status listener (event-driven).
-  Ignition and the passenger belt have no working callback on this car, so Auto
-  Driver Only reads them with in-process Binder getters once a second (the belt only
-  while the car is on and not yet buckled). One `dumpsys com.hkmc.micom.datc` read
-  seeds the climate state at connect.
+  Ignition and the passenger belt have no working callback on this car, so they
+  read them with in-process Binder getters once a second (the belt only for
+  Automatic Driver Only, while the car is on and not yet buckled). One
+  `dumpsys com.hkmc.micom.datc` read seeds the climate state at connect and at each
+  car start.
 - Auto-Open Phone Projection uses the native AA connection Binder callback. OEM
   ordered broadcasts skip receivers hosted by standalone root processes on this
   firmware, even when registration succeeds. While enabled, an in-process status
@@ -227,7 +228,7 @@ Sync is requested once the passenger side has
 been still for 700 ms (Sync copies the driver over the passenger, so syncing
 mid-burst would undo a later press). Sync turned off by hand (it drops with both
 sides already matched and no passenger change) pauses the tweak until Sync is on
-again or the head unit restarts. Driver Only is left alone. A driver
+again or the car is next turned on. Driver Only is left alone. A driver
 change that isn't one of the tweak's own pending steps (counted per direction, so a
 late step after a reversal isn't mistaken for a press) is
 the driver's choice: the catch-up stops and Sync is requested, so the passenger
@@ -241,6 +242,17 @@ drive. Its stage (Driver Only set, Sync set) is saved with the boot ID, so a
 longstar restart mid-drive doesn't repeat a step, and reset to new as soon as the
 ignition reads off. It acts only while the ignition is on, and waits for the
 climate to be on.
+
+Both climate tweaks start over at each car start, as Automatic Heaters do. While IGN1
+is off, `DATCService.onEvent` drops every report from the car ("ign1 off"), so the
+climate going off at the end of a drive is never reported, and at IGN1 on the service
+asks the car for its state again (`initialize_request`). Until the car answers, the
+listener's last reading and the service's own dump both still show the end of the
+last drive, often with Driver Only on, which used to count as this drive's Driver
+Only already set (so it was set only after a head-unit restart, when the dump is
+fresh). So at ignition off the last reading, Maintain Climate Sync's catch-up and
+pause, and retry counts are dropped; at ignition on nothing is acted on for 5 s,
+then on one `dumpsys` read (or the reports since ignition on, if the read fails).
 
 The ★ hold: at ~800 ms the MICOM marks the press long (`flags=0x80`). With ★ set to
 None in Button settings, `ModeManagerService` then sends the ordered broadcast
