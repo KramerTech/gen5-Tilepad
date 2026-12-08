@@ -7,6 +7,7 @@ import android.provider.Settings;
 import java.io.*;
 import java.nio.channels.FileLock;
 import java.util.Properties;
+import java.util.Set;
 
 /** Runs inside the longstar service. One sleeping looper; no polling for DST or static tweaks. */
 public final class TweaksRuntime {
@@ -34,6 +35,8 @@ public final class TweaksRuntime {
     private final Runnable dst = new Runnable() { @Override public void run() { syncDst(); } };
     private final Runnable startup = new Runnable() { @Override public void run() { afterStartup(); } };
     private final Runnable splitOff = new Runnable() { @Override public void run() { closeSplitScreen(); } };
+    private final Runnable tweakPackages = new Runnable() { @Override public void run() { reconcileTweakPackages(); } };
+    private int tweakPackageTries;
     private boolean bootSettled, consentApplied, handleHidden;
     private int splitTries;
     // Hyundai's split screen (RightScreenHome): the panel the right-hand handle opens. Same interface on every supported image.
@@ -76,22 +79,24 @@ public final class TweaksRuntime {
         observer.startWatching();
         Properties live = new Properties(); live.setProperty("boot", Platform.boot());
         live.setProperty("pid", Integer.toString(android.os.Process.myPid()));
-        // File tweaks in effect are the ones configured as this boot began. A later restart of
-        // this service in the same boot keeps that first record, so the app can say what still
-        // waits for a head-unit restart.
+        // File tweaks in effect are the ones whose LivePatch output NEMESIS mounted as this boot
+        // began. A later restart of this service in the same boot keeps that first record, so the
+        // app can say what still waits for a head-unit restart.
         Properties earlier = new Properties();
         try { earlier = Files.properties(new File(Platform.STATE, "runtime.properties")); } catch (Exception ignored) { }
         boolean sameBoot = Platform.boot().equals(earlier.getProperty("boot"));
-        Config atStart = TweaksCommand.load();
+        Set<String> outputs = Platform.livePatchOutputs();
         for (String id : Config.FILE_IDS) {
             String key = "applied." + id;
-            live.setProperty(key, sameBoot && earlier.containsKey(key) ? earlier.getProperty(key) : Boolean.toString(atStart.enabled(id)));
+            live.setProperty(key, sameBoot && earlier.containsKey(key) ? earlier.getProperty(key) : Boolean.toString(LivePatchTweaks.inEffect(id, outputs)));
         }
         Files.store(new File(Platform.STATE, "runtime.properties"), live);
+        recordStockHashes();
         Platform.status("runtime", "Listening in Tilepad's key-listener process; no separate tweaks service.");
         consentApplied = Boolean.parseBoolean(live.getProperty("applied.consent"));
         handleHidden = Boolean.parseBoolean(live.getProperty("applied.nav"));
         if (consentApplied || handleHidden) handler.post(startup);
+        handler.post(tweakPackages);
         if (handleHidden) {
             // Each driver keeps their own split-screen setting, so a driver change can bring the panel back.
             registerRootReceiver(new BroadcastReceiver() {
@@ -116,6 +121,22 @@ public final class TweaksRuntime {
      * screen stays in day mode at night. Once startup has finished, send it again, once per boot,
      * as pressing Confirm would.
      */
+    /**
+     * Precondition runs in the app, which can't read the stock file under another package's LivePatch
+     * output. The firmware's own hashes of the vehicle files, for this boot, in Tilepad's readable
+     * status folder (OemVehicleClient reads them for a mounted file).
+     */
+    static final String[] VEHICLE_FILES = {"/system/framework/automotive.odex", "/system/framework/automotive-service.odex"};
+    private static void recordStockHashes() {
+        try {
+            Properties stock = new Properties();
+            stock.setProperty("boot", Platform.boot());
+            for (String path : VEHICLE_FILES) stock.setProperty(path, Platform.stockHash(path));
+            File file = new File(Platform.LIVE, "stock.properties");
+            Files.store(file, stock);
+            Platform.LIVE.setReadable(true, false); Platform.LIVE.setExecutable(true, false); file.setReadable(true, false);
+        } catch (Exception e) { System.err.println("tweaks: stock hashes: " + e); }
+    }
     private void afterStartup() {
         try {
             if (!"1".equals(Platform.property("sys.boot_completed"))) { handler.postDelayed(startup, 2000); return; }
@@ -124,6 +145,27 @@ public final class TweaksRuntime {
         if (!bootSettled) { bootSettled = true; handler.postDelayed(startup, 10000); return; }
         if (consentApplied) resendAgreement();
         if (handleHidden) closeSplitScreen();
+    }
+    /**
+     * Once Android is up (the track swap reads the loaded key layout from the input service): queue
+     * whatever tweak package the settings ask for and NEMESIS doesn't have, as postinstall does, in
+     * case that failed or an update's queue was cut short. A refusal waits for the tweak to be
+     * switched on again (LivePatchTweaks.plan), so this never retries one at every start.
+     */
+    private void reconcileTweakPackages() {
+        try {
+            if (!"1".equals(Platform.property("sys.boot_completed"))) { handler.postDelayed(tweakPackages, 5000); return; }
+            locked(new Action() { @Override public void run() throws Exception {
+                for (String line : LivePatchTweaks.apply(Platform.PACKAGES, new File(Platform.HOME), TweaksCommand.load(), null))
+                    System.out.println("tweaks: queued " + line);
+            } });
+            // Outside the lock: it may wait for NEMESIS's queue.
+            String wireless = WirelessFeatures.resume(Platform.PACKAGES, new File(Platform.HOME, WirelessFeatures.BUNDLED), WirelessFeatures.OLD_RECORD);
+            if (wireless != null) System.out.println("tweaks: Tilepad 1.3's Wi-Fi client: " + wireless);
+        } catch (Exception e) {
+            if (++tweakPackageTries < 6) { handler.postDelayed(tweakPackages, 10000); return; }
+            Platform.status("runtime", "Couldn't queue the tweak packages: " + e.getMessage());
+        }
     }
     private void resendAgreement() {
         try {

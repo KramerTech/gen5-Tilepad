@@ -43,8 +43,6 @@ public final class MainActivity extends Activity implements TileGrid.Listener, T
     static final String EXTRA_FROM_KNOB = "from_knob";
     private static final String TAG = "Tilepad";
     private static final String NEMESIS_COMPONENT = "com.nemesis.manager/.MainActivity";
-    /** Root-side half of "turn on the Wi-Fi client", shipped in the NEMESIS package. */
-    private static final String WIFI_CLIENT_SCRIPT = "/data/nemesis/apps/tilepad/bin/wifi-client.sh";
     /** Turns ADB over TCP on or off (the firmware property, as root); shipped in the package. */
     private static final String ADB_TILE_SCRIPT = "/data/nemesis/apps/tilepad/bin/adb-tile.sh";
     private static final long WIFI_EXPECTED_MS = 30000;
@@ -858,9 +856,14 @@ public final class MainActivity extends Activity implements TileGrid.Listener, T
     }
 
     // Hotspot-only units: the radio can't join a network until android.hardware.wifi exists.
-    // Android reads features at boot, so the file existing without the feature means "reboot".
+    // Android reads features at boot, so the file existing without the feature means "reboot". The
+    // file is Enable Wireless Features' (wireless.projection, NEMESIS's own package), shown through
+    // LivePatch from the restart after it installs. Tilepad carries a copy and queues it.
+    private static final String WIRELESS_FEATURES = "/data/nemesis/apps/wireless.projection/NEMESIS.data";
+    /** Root side of "turn on Wi-Fi": queues Tilepad's copy of Enable Wireless Features (WirelessFeatures). */
+    private static final String WIRELESS_INSTALL = "sh /data/nemesis/apps/tilepad/bin/tweaks.sh wireless install";
 
-    private static boolean wifiClientPending() { return new File(WIFI_CLIENT_XML).exists(); }
+    private static boolean wifiClientPending() { return new File(WIFI_CLIENT_XML).exists() || new File(WIRELESS_FEATURES).exists(); }
 
     private void bindWifiClientOff() {
         if (wifiTile != null) wifiTile.bindClientOff(wifiClientPending());
@@ -875,7 +878,7 @@ public final class MainActivity extends Activity implements TileGrid.Listener, T
         }
         card.set(Glyph.Kind.WIFI_OFF, Ui.ACCENT, false, "Turn on Wi-Fi?",
             "The car's Wi-Fi is set up only for wireless CarPlay and Android Auto. Turn it on to join "
-                + "Wi-Fi networks too. This needs a reboot.",
+                + "Wi-Fi networks too. This installs NEMESIS's Enable Wireless Features and needs a reboot.",
             "While the car is on a Wi-Fi network, wireless CarPlay and Android Auto may not connect.");
         List<View> buttons = card.setActions(
             new StatusCard.Action("Cancel", Ui.SURFACE, dismiss()),
@@ -885,11 +888,11 @@ public final class MainActivity extends Activity implements TileGrid.Listener, T
     }
 
     private void enableWifiClient(final StatusCard card) {
-        card.set(null, Ui.ACCENT, true, "Turning on Wi-Fi…", "This takes a few seconds.", null);
+        card.set(null, Ui.ACCENT, true, "Turning on Wi-Fi…", "NEMESIS is installing Enable Wireless Features. This takes a few seconds.", null);
         sheet.setTargets(card.setActions());
         new Thread(new Runnable() {
             @Override public void run() {
-                final RootShell.Result result = RootShell.run("sh " + WIFI_CLIENT_SCRIPT + " enable");
+                final RootShell.Result result = RootShell.run(WIRELESS_INSTALL);
                 main.post(new Runnable() { @Override public void run() {
                     if (isFinishing()) return;
                     bindWifiClientOff();
@@ -897,7 +900,7 @@ public final class MainActivity extends Activity implements TileGrid.Listener, T
                         askRebootForWifiClient(card);
                         return;
                     }
-                    String detail = result.output.isEmpty() ? "nemesis exited with code " + result.code : result.output;
+                    String detail = result.output.isEmpty() ? "nemesis exited with code " + result.code : result.output.replaceFirst("^Tweaks: ", "");
                     card.set(Glyph.Kind.ALERT, Ui.RED, false, "Couldn't turn on Wi-Fi", detail, null);
                     sheet.setTargets(card.setActions(new StatusCard.Action("Close", Ui.SURFACE, dismiss())));
                 } });

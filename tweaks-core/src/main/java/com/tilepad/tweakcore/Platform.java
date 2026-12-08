@@ -23,12 +23,8 @@ public final class Platform {
         // One firmware image serves several models; the car's name is set at boot. Identical vehicle
         // framework files mean identical vehicle interfaces, whichever car the unit is in.
         Firmware.Release found = Build.VERSION.SDK_INT != 19 ? null : Firmware.vehicleRelease(
-            Files.hash(new File("/system/framework/automotive.odex")), Files.hash(new File("/system/framework/automotive-service.odex")));
-        if (found == null) {
-            String replaced = LivePatch.reason("/system/framework/automotive.odex", "/system/framework/automotive-service.odex");
-            throw new IOException(replaced != null ? replaced
-                : "This firmware's vehicle interface isn't supported yet. Capture and submit a log to help add compatibility.");
-        }
+            stockHash("/system/framework/automotive.odex"), stockHash("/system/framework/automotive-service.odex"));
+        if (found == null) throw new IOException("This firmware's vehicle interface isn't supported yet. Capture and submit a log to help add compatibility.");
         return vehicle = found;
     }
     /** Climate Sync and Driver Only need dual-zone climate: the IONIQ 5's, which the EV6 and IONIQ 6 share (same DATC variant and options). */
@@ -156,31 +152,67 @@ public final class Platform {
         } catch (IOException e) { System.err.println("tweaks: " + e); }
         System.out.println("tweaks " + id + ": " + message);
     }
-    public static PatchManager patches() {
-        String override = System.getenv("TILEPAD_TWEAK_RECIPES");
-        File recipes = override == null ? new File(HOME, "tweaks/patches") : new File(override);
-        return new PatchManager(STATE, recipes, new PatchManager.SystemOps() {
+    /**
+     * The SHA-256 of a /system file as the firmware ships it. Under another package's LivePatch output
+     * that is NEMESIS's copy of the stock file underneath (`nemesis livepatch stock`), so a gate checks
+     * the firmware, not the patched copy. Other packages' patches to the vehicle and projection files
+     * change methods Tilepad doesn't call (docs/LIVEPATCH.md).
+     */
+    public static String stockHash(String path) throws Exception {
+        if (!replaced(path)) return Files.hash(new File(path));
+        File copy = new File(STATE, ".stock-" + new File(path).getName());
+        try {
+            exec(LivePatchTweaks.NEMESIS, "livepatch", "stock", path, copy.getPath());
+            return Files.hash(copy);
+        } finally { copy.delete(); }
+    }
+    /** Tilepad's tweak packages on this car: NEMESIS's queue and package records, and the nemesis command. */
+    public static final LivePatchTweaks.Car PACKAGES = new LivePatchTweaks.Car() {
+        @Override public String version() throws Exception {
+            Map<String, String> self = LivePatchTweaks.installed(LivePatchTweaks.APPS, "tilepad");
+            if (self == null || self.get("package-version") == null) throw new IOException("Can't read Tilepad's own version.");
+            return self.get("package-version");
+        }
+        @Override public List<String> layouts() throws Exception { return LivePatchTweaks.loadedLayouts(exec("dumpsys", "input")); }
+        @Override public List<LivePatchTweaks.Job> jobs() { return LivePatchTweaks.jobs(LivePatchTweaks.QUEUE); }
+        @Override public Map<String, String> installed(String id) { return LivePatchTweaks.installed(LivePatchTweaks.APPS, id); }
+        @Override public String nemesis(String... args) throws Exception {
+            String[] command = new String[args.length + 1];
+            command[0] = LivePatchTweaks.NEMESIS; System.arraycopy(args, 0, command, 1, args.length);
+            return exec(command);
+        }
+        @Override public File work() { return STATE; }
+    };
+    /** The /system files LivePatch shows an output for now (mounted or farmed); none if NEMESIS can't say. */
+    public static Set<String> livePatchOutputs() {
+        try { return LivePatch.outputsIn(exec(LivePatchTweaks.NEMESIS, "livepatch", "status")); }
+        catch (Exception e) { return new HashSet<>(); }
+    }
+    /** Whether what is seen at path is a LivePatch output rather than the file in /system. */
+    public static boolean replaced(String path) { return !LivePatch.mounted(path).isEmpty() || livePatchOutputs().contains(path); }
+    /** /system for the move from Tilepad 1.3 (Migration): files it wrote go back atomically, with system ownership. */
+    public static Migration.Ops system() {
+        return new Migration.Ops() {
             private boolean remounted;
             @Override public File file(String path) { return new File(path); }
+            @Override public boolean mounted(String path) { return replaced(path); }
+            @Override public String underneath(String path) throws Exception { return stockHash(path); }
             @Override public void writable() throws Exception {
                 String mounts = new String(Files.read(new File("/proc/mounts")), "UTF-8");
                 for (String line : mounts.split("\n")) {
                     String[] fields = line.split(" ");
                     if (fields.length > 3 && fields[1].equals("/system")) remounted = fields[3].startsWith("ro,") || fields[3].equals("ro");
                 }
-                if (remounted) exec("/system/xbin/nemesis", "remount", "rw");
+                if (remounted) exec(LivePatchTweaks.NEMESIS, "remount", "rw");
             }
-            @Override public List<String> layouts() throws Exception { return PatchManager.loadedLayouts(exec("dumpsys", "input")); }
-            @Override public void finish() throws Exception { if (remounted) exec("/system/xbin/nemesis", "remount", "ro"); }
+            @Override public void finish() throws Exception { if (remounted) exec(LivePatchTweaks.NEMESIS, "remount", "ro"); }
             @Override public void replace(File target, byte[] bytes) throws Exception {
-                // Write and sync on the same filesystem, establish normal system-file
-                // ownership/mode before atomic rename. Stock copies stay outside /system.
                 File temp = new File(target.getPath() + ".tilepad-new");
                 Files.write(temp, bytes);
                 exec("chown", "0:0", temp.getPath()); exec("chmod", "0644", temp.getPath());
                 if (!temp.renameTo(target)) throw new IOException("Cannot replace " + target);
                 exec("sync");
             }
-        });
+        };
     }
 }

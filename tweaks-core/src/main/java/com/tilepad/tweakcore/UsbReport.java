@@ -27,6 +27,8 @@ final class UsbReport {
     }
 
     /** Collects the log and writes it to the USB drive; returns the file name. */
+    /** The apps the file tweaks patch, with their APKs. */
+    static final String[] PATCHED_APPS = {"/system/priv-app/SystemUI.apk", "/system/priv-app/SystemUI.odex", "/system/app/RightScreenHome.apk", "/system/app/RightScreenHome.odex"};
     static String save(Properties status, Config config, boolean support) throws Exception {
         String mount = usbMount();
         if (mount == null) throw new IOException("No USB drive found. Insert one and try again.");
@@ -36,27 +38,25 @@ final class UsbReport {
         identity.put("generated", new SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.US).format(new Date()));
         for (String name : CompatReport.PROPERTIES) identity.put(name, Platform.property(name));
 
-        // Hashed: every gated file, each patch recipe's target and paired APK, the key layouts the car loaded.
+        // Hashed as the firmware ships them (under any LivePatch output): every gated file, the apps the
+        // file tweaks patch with their APKs, and the key layouts the car loaded.
         Set<String> paths = new LinkedHashSet<>(Arrays.asList(CompatReport.GATED));
-        File[] recipes = new File(Platform.HOME, "tweaks/patches").listFiles();
-        if (recipes != null) {
-            Arrays.sort(recipes);
-            for (File recipe : recipes) {
-                Properties p = Files.properties(recipe);
-                for (String key : new String[]{"path", "apkPath"}) if (p.getProperty(key) != null) paths.add(p.getProperty(key));
-            }
-        }
+        paths.addAll(Arrays.asList(PATCHED_APPS));
         List<String> layouts = Collections.emptyList();
-        try { layouts = PatchManager.loadedLayouts(Platform.exec("dumpsys", "input")); } catch (Exception ignored) { }
+        try { layouts = LivePatchTweaks.loadedLayouts(Platform.exec("dumpsys", "input")); } catch (Exception ignored) { }
         paths.addAll(layouts);
         // Whether the ★ hold's device is named as expected: the head unit's key devices only.
         List<String> keyDevices = null;
         try { keyDevices = CompatReport.keyDevices(new String(Files.read(new File("/proc/bus/input/devices")), "UTF-8")); } catch (Exception ignored) { }
+        final Set<String> outputs = Platform.livePatchOutputs();
         Map<String, String> hashes = new LinkedHashMap<>();
         Map<String, File> stock = new LinkedHashMap<>();
         for (String path : paths) {
             File f = new File(path);
-            hashes.put(path, f.isFile() ? Files.hash(f) : "missing");
+            String have;
+            try { have = f.isFile() ? Platform.stockHash(path) : "missing"; } catch (Exception e) { have = "unreadable: " + e.getMessage(); }
+            hashes.put(path, have);
+            if (outputs.contains(path) || !LivePatch.mounted(path).isEmpty()) hashes.put(path + " (LivePatch output)", Files.hash(f));
             File backup = new File(Platform.STATE, "files/" + f.getName() + "/stock");
             if (backup.isFile()) { hashes.put(path + " (stock)", Files.hash(backup)); stock.put(f.getName(), backup); }
         }
@@ -85,7 +85,16 @@ final class UsbReport {
         try (ZipOutputStream zip = new ZipOutputStream(new BufferedOutputStream(writer.getOutputStream(), 1 << 16))) {
             entry(zip, "tilepad-compat.txt", CompatReport.text(identity, hashes, keyDevices, status).getBytes("UTF-8"));
             for (Map.Entry<String, byte[]> e : moment.entrySet()) entry(zip, "support/" + e.getKey(), e.getValue());
-            for (File f : copied) copy(zip, f.getPath().substring(1), f);
+            for (File f : copied) {
+                // The stock file under a LivePatch output, as NEMESIS keeps it.
+                boolean replaced = outputs.contains(f.getPath()) || !LivePatch.mounted(f.getPath()).isEmpty();
+                File stockCopy = !replaced ? null : new File(Platform.STATE, ".compat-" + f.getName());
+                try {
+                    if (stockCopy != null) Platform.exec(LivePatchTweaks.NEMESIS, "livepatch", "stock", f.getPath(), stockCopy.getPath());
+                    copy(zip, f.getPath().substring(1), stockCopy != null ? stockCopy : f);
+                } catch (IOException e) { throw e; } catch (Exception e) { throw new IOException(e.getMessage(), e); }
+                finally { if (stockCopy != null) stockCopy.delete(); }
+            }
             for (Map.Entry<String, File> e : stock.entrySet()) copy(zip, "tilepad-stock/" + e.getKey(), e.getValue());
             for (String service : CompatReport.SERVICES) {
                 String dump;
@@ -142,7 +151,17 @@ final class UsbReport {
         state.append("\n[status] each tweak's latest runtime report\n");
         for (String key : new TreeSet<>(status.stringPropertyNames()))
             if (key.startsWith("status.") || key.startsWith("pending.")) state.append(key).append('=').append(status.getProperty(key).replace('\n', ' ')).append('\n');
-        state.append("\n[files]\n").append(Platform.patches().audit(config));
+        state.append("\n[livepatch] nemesis livepatch status\n").append(capture(new Capture() { @Override public String run() throws Exception { return Platform.exec(NEMESIS, "livepatch", "status"); } }));
+        state.append("\n[queue] NEMESIS's jobs\n");
+        for (LivePatchTweaks.Job j : Platform.PACKAGES.jobs()) state.append(j).append(j.reason.isEmpty() ? "" : ": " + j.reason).append('\n');
+        state.append("\n[tweak packages] installed, with the Tilepad files each was built from\n");
+        for (String id : LivePatchTweaks.installedPackages(Platform.PACKAGES)) {
+            Map<String, String> meta = Platform.PACKAGES.installed(id);
+            state.append(id).append(' ').append(meta.get("package-version")).append(' ').append(meta.get(LivePatchTweaks.SOURCE)).append('\n');
+        }
+        List<String> oldBackups = Migration.kept(Platform.STATE);
+        if (!oldBackups.isEmpty()) state.append("\n[tilepad 1.3 backups kept] files 1.3 patched that the move to 2.0 couldn't put back\n");
+        for (String path : oldBackups) state.append(path).append('\n');
         out.put("state.txt", utf8(state.toString()));
         out.put("tilepad-service.log", utf8(capture(new Capture() { @Override public String run() throws Exception {
             File log = new File("/data/nemesis/logs/tilepad/longstar.log");
@@ -153,6 +172,11 @@ final class UsbReport {
             for (String line : tailFile(new File("/data/nemesis/nemesis.log"), 512 << 10).split("\n"))
                 if (line.contains("tilepad")) lines.append(line).append('\n');
             return lines.toString(); } })));
+        // LivePatch's own output for each tweak package's last port.
+        for (final LivePatchTweaks.Spec spec : LivePatchTweaks.SPECS) {
+            final File log = new File("/data/nemesis/logs/livepatch-" + spec.id() + ".log");
+            if (log.isFile()) out.put("livepatch-" + spec.id() + ".log", utf8(capture(new Capture() { @Override public String run() throws Exception { return tailFile(log, 64 << 10); } })));
+        }
         // The last update started from Package Manager, if any: its record and NEMESIS's output for each package.
         if (new File(SelfUpdate.DIR, SelfUpdate.RESULT).isFile())
             out.put("self-update.txt", utf8(capture(new Capture() { @Override public String run() throws Exception {

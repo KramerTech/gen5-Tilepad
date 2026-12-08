@@ -1,7 +1,9 @@
 # Sourced after common.sh. remove_tilepad <restore command...> undoes everything Tilepad changed
-# outside its package: owned tweak files, DST and the OTA client (the restore command), the ADB
-# and Wi-Fi tiles' changes, a star block left by a stopped longstar daemon, both APKs, and what an
-# interrupted install or tweak write left behind.
+# outside its package and its LivePatch packages: DST, the OTA client and any file Tilepad 1.3
+# patched itself (the restore command), the ADB tile's change, a star block left by a
+# stopped longstar daemon, both apps (uninstall_apps), and Tilepad 1.3's own copies of the APKs and
+# what its interrupted installs and writes left behind. The tweak packages (tilepad.*) depend on Tilepad, so NEMESIS has
+# uninstalled them first.
 # Used by preuninstall on a real uninstall, and by the USB uninstall when the package is missing.
 # A failed restore returns 1 with nothing else changed, keeping the recovery runtime and backups.
 
@@ -52,38 +54,6 @@ remove_tilepad() {
         rm -f "$ADB_MARK"
     fi
 
-    # Wi-Fi client: undo what the Wi-Fi tile turned on (bin/wifi-client.sh), unless HMG Leafia Plus
-    # is installed, whose own client option uses the same feature file. The feature file goes only
-    # if Tilepad added it and it's still exactly what Tilepad wrote. Takes effect after a reboot.
-    if [ -f "$WIFI_RECORD" ]; then
-        ADDED=0; OLD_STATE=unset
-        while IFS='=' read KEY VALUE; do
-            case "$KEY" in added_xml) ADDED=$VALUE ;; old_wifi_state) OLD_STATE=$VALUE ;; esac
-        done < "$WIFI_RECORD"
-        LEAFIA=
-        for APP in "$NEMESIS_APPS"/*; do
-            case "${APP##*/}" in *[Ll][Ee][Aa][Ff][Ii][Aa]*) LEAFIA=${APP##*/} ;; esac
-        done
-        if [ -n "$LEAFIA" ]; then
-            log "remove: leaving the Wi-Fi client on: $LEAFIA is installed and may use it"
-        else
-            if [ "$ADDED" = 1 ] && [ -f "$WIFI_XML" ]; then
-                wifi_client_xml > "$BACKUP/expected-wifi.xml"
-                if ! same_file "$WIFI_XML" "$BACKUP/expected-wifi.xml"; then
-                    log "remove: leaving $WIFI_XML: it changed since Tilepad added it"
-                elif system_rw; then
-                    rm -f "$WIFI_XML"; sync; system_restore
-                    log "remove: removed $WIFI_XML (Wi-Fi client off after reboot)"
-                else
-                    log "remove: couldn't remount /system; $WIFI_XML left in place"
-                fi
-            fi
-            if [ "$OLD_STATE" != unset ] && [ "$OLD_STATE" != 3 ]; then
-                setprop persist.wifi.state "$OLD_STATE"
-                log "remove: persist.wifi.state 3 -> $OLD_STATE"
-            fi
-        fi
-    fi
     rm -rf "$BACKUP"
 
     # Install staging and rollback copies (postinstall refuses to run again while a failed
@@ -91,27 +61,44 @@ remove_tilepad() {
     rm -rf "$WORK"
     rm -f "$DEXCACHE"
 
-    # Both APKs, plus temporary files an interrupted install or tweak write left in /system
-    # (`<file>.tilepad-new`, renamed over the file once complete; the restore just verified
-    # every owned file, so any left now are stale).
+    uninstall_apps
+    remove_old_system_files
+}
+# Tilepad 1.3 copied both APKs into /system/app itself, and an interrupted install or tweak write could
+# leave `<file>.tilepad-new` next to its target. Removes only what is really in /system (in_stock),
+# not what a LivePatch package shows there. Returns 1 if one is left.
+remove_old_system_files() {
     LEFT=
     for F in "$SYSAPK" "$TWEAKS_SYSAPK" "$SYSAPK.tilepad-new" "$TWEAKS_SYSAPK.tilepad-new" \
         /system/priv-app/SystemUI.odex.tilepad-new /system/app/RightScreenHome.odex.tilepad-new \
         /system/usr/keylayout/*.tilepad-new; do
-        [ -f "$F" ] && LEFT="$LEFT $F"
+        [ -f "$F" ] && in_stock "$F" && LEFT="$LEFT $F"
     done
-    [ -n "$LEFT" ] || { log "remove: no APKs or leftovers in /system"; return 0; }
+    [ -n "$LEFT" ] || { log "remove: no Tilepad 1.3 files left in /system"; return 0; }
     stop_app
+    remove_stock_files $LEFT
+}
+# Removes files that are really in /system. Returns 1 if one is left.
+remove_stock_files() {
     if ! system_rw; then
-        log "remove: FAILED: nemesis remount rw failed;$LEFT left in place"
+        log "remove: FAILED: nemesis remount rw failed; $* left in place"
         return 1
     fi
-    for F in $LEFT; do rm -f "$F"; done
+    for F; do rm -f "$F"; done
     sync
     system_restore
-    for F in $LEFT; do
-        [ -f "$F" ] && { log "remove: FAILED: could not remove $F"; return 1; }
+    # A folder another package adds a file to through LivePatch is a read-only overlay, which a plain
+    # remount leaves read-only for a descriptor 1.2+ package's hooks: step the overlays aside for this.
+    STILL=
+    for F; do in_stock "$F" && STILL="$STILL $F"; done
+    if [ -n "$STILL" ] && "$NEMESIS" remount rw --bypass-livepatch; then
+        for F in $STILL; do rm -f "$F"; done
+        sync
+        "$NEMESIS" remount ro
+    fi
+    for F; do
+        in_stock "$F" && { log "remove: FAILED: could not remove $F"; return 1; }
     done
-    log "remove: removed$LEFT"
+    log "remove: removed $*"
     return 0
 }

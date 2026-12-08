@@ -29,7 +29,7 @@ pkg_installed() { pkg_registered "$PKG_ID"; }
 
 # The NEMESIS Tilepad 2 needs (LivePatch): NEMESIS.data's depends on usb-handler, whose
 # package-version NEMESIS rewrites with its own at every start. The bundle builder checks they match.
-NEMESIS_MIN=1.17.2
+NEMESIS_MIN=1.17.3
 nemesis_version() {
     while IFS='=' read -r K V; do
         [ "$K" = package-version ] && { echo "$V"; return; }
@@ -84,15 +84,22 @@ longstar_state() {
     }
 }
 
-# Package registered, /system/app copy matches the package's APK, longstar running.
+# The tweak packages installed now (tilepad.<tweak>), which depend on Tilepad.
+tweak_packages() {
+    "$NEMESIS" pkg-list 2>/dev/null | while IFS='|' read ID REST; do
+        case "$ID" in tilepad.*) echo "$ID" ;; esac
+    done
+}
+# Package registered, both apps installed from this package's APKs, longstar running.
 verify_installed() {
     OK=0
     if pkg_installed; then say "ok: package $PKG_ID registered"
     else say "FAIL: package $PKG_ID not registered"; OK=1; fi
-    if [ -f "$SYSAPK" ] && same_file "$DEX" "$SYSAPK"; then say "ok: $SYSAPK matches the package APK"
-    else say "FAIL: $SYSAPK missing or does not match $DEX"; OK=1; fi
-    if [ -f "$TWEAKS_SYSAPK" ] && same_file "$TWEAKSDEX" "$TWEAKS_SYSAPK"; then say "ok: bundled Tweaks APK matches"
-    else say "FAIL: bundled Tweaks APK missing or does not match"; OK=1; fi
+    android_env
+    for APP in $APPS; do
+        if app_current "${APP%%:*}" "${APP#*:}"; then say "ok: ${APP%%:*} installed"
+        else say "FAIL: ${APP%%:*} isn't installed from this package"; OK=1; fi
+    done
     N=0
     STATE=$(longstar_state)
     while [ "$STATE" != running ] && [ $N -lt 10 ]; do

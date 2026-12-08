@@ -93,6 +93,17 @@ are OEM code: never commit them.
      methods.py: compare each patched method with V015's (names, registers and field offsets masked)
      and check every difference was already there before patching.
 
+   - **Tilepad 2 (LivePatch):** the recipes are the reference, and the car gets the packs in
+     `livepatch/<tweak>/pack/`. Once the new recipes are in, run `sh tools/livepatch/build_porter.sh
+     <porter dir>` (once) and `python3 -I tools/livepatch/corpus_port.py --fp <porter dir> <work dir>`.
+     It ports each pack to every archived image, the new one included, with porter's own `device()`,
+     and compares each result with that image's recipe result. A build the packs can't port to gets
+     an override made from its recipe result and proven on it; one that doesn't hold is dropped, and
+     then NEMESIS refuses that tweak on that build. Every image must say `port exactly` or `refused`,
+     never `DIFFERS`. If the overrides changed, copy each `<work dir>/<tweak>/pack` over
+     `livepatch/<tweak>/pack`. Firmware stays outside the repository; the packs are Hyundai's
+     (README, License).
+
 6. **Model-specific gates.**
    - Climate Sync and Driver Only need dual-zone climate: compare the DATC dump's `Variant`/`Option1-5`
      (`dumps/com.hkmc.micom.datc.txt` in the zip) with the IONIQ 5's (0x02; 0x29 0x04 0x2f 0x03 0x01).
@@ -108,7 +119,7 @@ are OEM code: never commit them.
 7. **Edit the repo.**
    - `Firmware.java`: a `new Release("<Brand> <REGION> <release>", automotive, automotive-service,
      framework, framework2, HKMC_TAppEV3.apk)` entry with hashes from the log.
-   - Copy the two new recipes into `nemesis-package/tweaks/patches/`.
+   - Copy the two new recipes into `tools/tweaks/recipes/` (and, for Tilepad 2, any changed packs into `livepatch/`).
    - `FirmwareTest`: add an assertion that a mixed pair is refused.
    - `docs/TWEAKS.md`: a row in the supported-images table and a short evidence paragraph next to the
      V016 and Kia ones.

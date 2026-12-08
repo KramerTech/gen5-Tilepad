@@ -25,6 +25,11 @@ while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done
 # the image's, e.g. ecohmc): daudio_wp_daudioplus_neev23_us (IONIQ 5), daudio_wp_daudioplus_cvev_us (EV6).
 [ -n "$DEVICE_NAME" ] || DEVICE_NAME=daudio_$(getprop ro.product.device)
 
+# The apps are ordinary apps: install them if postinstall couldn't (Android was down) or they
+# aren't this package's (install_apps), then remove Tilepad 1.3's /system/app copies.
+. "$HERE/scripts/remove.sh"
+install_apps && remove_old_system_files >/dev/null 2>&1
+
 export CLASSPATH="$DEX"
 
 # ADB tile: ADB over TCP comes back at boot on its own (a persistent property), but the head unit

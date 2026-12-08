@@ -46,11 +46,10 @@ changes, and failures reconcile against persisted settings.
 The root `update KEY VALUE …` command validates the complete batch, commits it,
 and returns settings in the same invocation. Unchanged settings do nothing.
 Heater options, heater enablement, and DST schedule changes use an atomic config
-write without patch audits. Vehicle validation runs only when enabling a vehicle
-feature or changing an enabled DST schedule. DST disable retains its restoration
-transaction. File switches verify only their affected recipes; the shared right
-panel recipe still composes both panel switches. Recovery persists this scope,
-while legacy pending transactions and explicit Restore retain full verification.
+write. Vehicle validation runs only when enabling a vehicle feature or changing an
+enabled DST schedule. DST disable retains its restoration transaction. File switches
+queue only the affected tweak packages (below). Recovery persists this scope, while
+legacy pending transactions and explicit Restore reconcile every tweak package.
 The diagnostic `status` command still audits compatibility. The listener ignores
 config edits that do not change DST, avoiding unnecessary OEM calls and state-lock
 contention. No long-lived root server or additional background service was added.
@@ -129,10 +128,11 @@ service, boot receiver, alarm receiver, or store/broker dependency.
   restart cannot reapply heat over a manual adjustment. A timeout status quotes the
   last raw and decoded outdoor-temperature values the climate service reported.
 - Maintain Climate Sync and Automatic Driver Only share one DATC status listener (event-driven).
-  Ignition and the passenger belt have no working callback on this car, so Auto
-  Driver Only reads them with in-process Binder getters once a second (the belt only
-  while the car is on and not yet buckled). One `dumpsys com.hkmc.micom.datc` read
-  seeds the climate state at connect.
+  Ignition and the passenger belt have no working callback on this car, so they
+  read them with in-process Binder getters once a second (the belt only for
+  Automatic Driver Only, while the car is on and not yet buckled). One
+  `dumpsys com.hkmc.micom.datc` read seeds the climate state at connect and at each
+  car start.
 - Auto-Open Phone Projection uses the native AA connection Binder callback. OEM
   ordered broadcasts skip receivers hosted by standalone root processes on this
   firmware, even when registration succeeds. While enabled, an in-process status
@@ -207,7 +207,7 @@ Sync is requested once the passenger side has
 been still for 700 ms (Sync copies the driver over the passenger, so syncing
 mid-burst would undo a later press). Sync turned off by hand (it drops with both
 sides already matched and no passenger change) pauses the tweak until Sync is on
-again or the head unit restarts. Driver Only is left alone. A driver
+again or the car is next turned on. Driver Only is left alone. A driver
 change that isn't one of the tweak's own pending steps (counted per direction, so a
 late step after a reversal isn't mistaken for a press) is
 the driver's choice: the catch-up stops and Sync is requested, so the passenger
@@ -221,6 +221,17 @@ drive. Its stage (Driver Only set, Sync set) is saved with the boot ID, so a
 longstar restart mid-drive doesn't repeat a step, and reset to new as soon as the
 ignition reads off. It acts only while the ignition is on, and waits for the
 climate to be on.
+
+Both climate tweaks start over at each car start, as Automatic Heaters do. While IGN1
+is off, `DATCService.onEvent` drops every report from the car ("ign1 off"), so the
+climate going off at the end of a drive is never reported, and at IGN1 on the service
+asks the car for its state again (`initialize_request`). Until the car answers, the
+listener's last reading and the service's own dump both still show the end of the
+last drive, often with Driver Only on, which used to count as this drive's Driver
+Only already set (so it was set only after a head-unit restart, when the dump is
+fresh). So at ignition off the last reading, Maintain Climate Sync's catch-up and
+pause, and retry counts are dropped; at ignition on nothing is acted on for 5 s,
+then on one `dumpsys` read (or the reports since ignition on, if the read fails).
 
 The ★ hold: at ~800 ms the MICOM marks the press long (`flags=0x80`). With ★ set to
 None in Button settings, `ModeManagerService` then sends the ordered broadcast
@@ -546,15 +557,17 @@ On other firmware, an unavailable tweak shows **Capture Compatibility Log to USB
 `report` command streams `tilepad-compat-<ro.build.product>.zip` (about 17 MB) to the first USB
 drive (`/mnt/media_rw/usbN`, written as media_rw, uid 1023), with a spinner while it runs. It holds:
 
-- `tilepad-compat.txt`: build and vehicle-option properties, the SHA-256 of every gated file
-  (vehicle and projection frameworks, the EV Settings APK, each patch recipe's target and paired
-  APK, the loaded key layouts, and Tilepad's stock backup of any file it patched), the head unit's
+- `tilepad-compat.txt`: build and vehicle-option properties, the SHA-256 of every gated file as
+  the firmware ships it (vehicle and projection frameworks, the EV Settings APK, SystemUI and
+  RightScreenHome with their APKs, and the loaded key layouts; under a LivePatch output, the stock
+  file underneath, and the output's own hash too), the head unit's
   key devices from `/proc/bus/input/devices` (`daudio_*` names only, since a paired phone can appear
   under its owner's name) with whether the ★ hold's `daudio_<ro.product.device>` is among them, and
   each tweak's on/off state and unavailable reason.
 - The code behind those gates: every `/system/framework/*.odex` (the full boot class path, needed
-  to deodex any of it), the gated apps' ODEX, the loaded key layouts, `build.prop`, and
-  `tilepad-stock/` backups. APKs are hashed only; their code is in the ODEX.
+  to deodex any of it), the gated apps' ODEX, the loaded key layouts and `build.prop`, each as the
+  firmware ships it (a file under a LivePatch output is copied from underneath), and any Tilepad
+  1.3 backup still kept (`tilepad-stock/`). APKs are hashed only; their code is in the ODEX.
 - `dumps/`: the USM, BCM, DATC and HEV service dumps, numeric lines only (text values can hold
   digital-key phone names).
 
@@ -580,8 +593,9 @@ it shows the moment the owner asked:
 - `processes.txt`: each panel process's uid, start time and the code files it mapped (read as its
   own uid), with `(deleted)` when Tilepad replaced a file after the process started.
 - `state.txt`: boot id and uptime, `runtime.properties`, the settings without Home, each tweak's
-  status, and per patched file the recipe, stock, current and configured hashes, journal and
-  modification time, with `state=as configured` or what differs.
+  status, `nemesis livepatch status`, NEMESIS's queue with each stopped job's reason, the installed
+  tweak packages with the `tilepad-source` each was built from, and any Tilepad 1.3 backup the move
+  to 2.0 kept. `livepatch-tilepad.<tweak>.log` holds LivePatch's own output for each package.
 - `tilepad-service.log`: the last 256 KB of the longstar service's log (distances from Home masked),
   and `nemesis.log`: NEMESIS's lines about Tilepad (installs, hooks, service restarts).
 
@@ -608,11 +622,11 @@ head unit can install. From 1.3.10 it reads each newer release's `NEMESIS.data` 
 and checks its `depends` as NEMESIS will (`SelfUpdate.unmet`): a package that's missing, one it
 can't live with, or a NEMESIS that's too old. NEMESIS has no version of its own in `depends`, but
 it rewrites the core package `usb-handler`'s descriptor at every start with its own version as
-`package-version`, so `usb-handler@>=1.17.2` asks for NEMESIS 1.17.2. Tilepad 2, which works through
+`package-version`, so `usb-handler@>=1.17.3` asks for NEMESIS 1.17.3. Tilepad 2, which works through
 LivePatch, declares that. A release that fails is passed over for the newest one that passes, so a
 later 1.x maintenance release still reaches NEMESIS 1.16 units. Publish such a release with
 `--latest=false`, so that GitHub's latest stays 2.x. When nothing newer passes, the row says why
-("Version 2.0.0 needs NEMESIS 1.17.2 or later, and this head unit has NEMESIS 1.16.7..."). Linked
+("Version 2.0.0 needs NEMESIS 1.17.3 or later, and this head unit has NEMESIS 1.16.7..."). Linked
 packages get the same check, and the root command repeats it for the whole batch before installing,
 counting the batch's own packages as installed. NEMESIS itself refuses unmet `depends` before it
 removes the installed version (exit 22; checked on 1.16.7), so Package Managers older than 1.3.10,
@@ -706,30 +720,55 @@ uninstalled; Package Manager says so. A second install is refused while one this
 old, and staged files a restart left behind are removed. Support logs add the record and each
 package's install output as `support/self-update.txt`.
 
-Static patches require exact stock file hashes and exact paired APK hashes. Each release has its own
-recipe per file (`consent-v015`, `right-v016`, …); Tilepad uses the one whose stock hash matches the
-file, or its stock backup once patched. A file no recipe matches is reported as unsupported:
+The four file tweaks are NEMESIS LivePatch packages (`09-LivePatch.md` upstream), one per tweak:
+`tilepad.consent`, `tilepad.nav`, `tilepad.popover` and `tilepad.tracks`. NEMESIS ports each onto
+the stock file and shows the result over it from the next boot; nothing under `/system` is written,
+and uninstalling a package shows the stock file again. `LivePatchTweaks` builds a package on the
+car from what Tilepad ships in `livepatch/<tweak>/`: a fingerprint dex pack (descriptor 1.3) for
+consent, nav and pop-over, or the track swap's `exec` tool (1.2) aimed at the layouts the car
+loaded. Each depends on `tilepad` and NEMESIS 1.17.3, and carries `tilepad-source`, a hash of the
+files and targets it was built from.
+
+Switching a tweak goes through NEMESIS's queue (`/data/nemesis/queue`): on builds the package and
+hands it over with `nemesis queue add --move`, off queues `nemesis queue uninstall`. A job already
+waiting for the same package is deleted instead where that's enough, and a running one makes the
+switch wait (`LivePatchTweaks.plan`). NEMESIS installs one job at a time and, once the queue is
+empty, counts down the one restart that applies them. While a job is waiting or running, the tweak's
+line says so. A job NEMESIS refused stays in the queue as `failed`, and the last line it printed
+(`Conflicts with ccnc.gen5w: ...canShowSSOsd`, `RightScreenHome: no override for ...`) is shown as
+the tweak's compatibility issue until the tweak is switched on again, which retries it, or off.
+A job a restart cut short comes back `interrupted` (NEMESIS marks every job a boot left queued or
+running that way, as when Tilepad 1.3's Package Manager restarts without waiting for the queue).
+That isn't a refusal: Tilepad's next start queues it again, and NEMESIS restarts once more.
+`pending.<id>` still compares the setting with what this boot started with: `applied.<id>` in
+`runtime.properties` is whether the tweak's package was installed and LivePatch showed an output at
+each of its targets (`nemesis livepatch status`: mounted, or farmed in a folder another file was
+added to) as the runtime started.
+
+After an install or update, postinstall runs `tweaks.sh reconcile`, and the runtime does the same
+once Android is up: every tweak that is on and has no package, or one built from other files
+(`tilepad-source` differs), is queued, and every installed one that is off is uninstalled. A refusal
+isn't retried this way, only by switching the tweak. Package Manager's install script and the USB
+install and update run `nemesis queue run` before restarting, so those jobs aren't cut short.
+
+What the packs change:
 
 - Consent: `SystemUI.odex`; only `start()`'s boot call `T(0)` becomes `dc()`, which sets the
   normal agreement properties and broadcast, as factory mode and the welcome screen already do.
-  The replacement preserves existing invocation addresses/register maps. `T(I)` itself is left
-  alone: the same window is the driver picker. The profile app's "change driver" sends
-  `SHOW_CONSENT` (`T(1)`/`T(3)`) whenever `ro.product.opt.stepofspec` is at least 20 (every
-  IONIQ 5 log reports 105 or 110). A profile with a password re-locks after a car off/on
+  `T(I)` itself is left alone: the same window is the driver picker. The profile app's "change
+  driver" sends `SHOW_CONSENT` (`T(1)`/`T(3)`) whenever `ro.product.opt.stepofspec` is at least 20
+  (every IONIQ 5 log reports 105 or 110). A profile with a password re-locks after a car off/on
   (`ACTION_ACC_STATUS_CHANGED` → `T(5)`, only when the current driver has a 4-digit password),
   and `FORCE_SHOW_CONSENTSCREEN` (`T(4)`) follows a software update. Releases up to 1.1.8 also
-  replaced `T(I)`'s entry, which left no way to switch drivers (issue #14); updating rewrites
-  the file through the postinstall reconcile (below).
+  replaced `T(I)`'s entry, which left no way to switch drivers (issue #14).
   That agreement goes out as SystemUI starts, which is before the HKMC services that act on it
   register for it (they do in `HkmcSystemServer.systemReady`, later in system_server's boot):
   `ThemeScheduleService` never activates, so the screen stays in day mode at night, and
   `DisplaySettingFwService`, `BluelightService`, `ModeManagerService` and `LockScreenService` miss
   it too. So while the patch is in effect (`applied.consent` and `sys.boot.confirm_screen=true`),
   the runtime sends `AGREE_USER_LICENSE` again 10 s after `sys.boot_completed`, once per boot
-  (`agreement-boot` holds the boot id), as pressing Confirm would. Up to 1.1.8, the replaced
-  `T(I)` sent it again whenever the system asked for the brief later, which hid this.
-- Navigation handle: the two previously researched branches in
-  `k.r.f(ZZ)Z`, byte-identical to the existing local patch when enabled alone.
+  (`agreement-boot` holds the boot id), as pressing Confirm would.
+- Navigation handle: the two previously researched branches in `k.r.f(ZZ)Z`.
   The handle (`SS_Button_Window`) is what turns Hyundai's split screen on and off: the panel
   (`com.mobis.splitscreen.right`, 644 px at x=1276, type 2045) sits over every app and is saved
   per driver (`split_screen_on`, `_dr1`, `_dr2` in Settings.System). With the handle hidden,
@@ -741,77 +780,65 @@ file, or its stock backup once patched. A file no recipe matches is reported as 
   `corpus.py method`).
 - Pop-over: `k.r.canShowSSOsd(ZZZ)Z` returns false; shared `r.i.d(IIZ)V` and
   `r.i.handleShow()` return before queuing/rendering the OSD. The rest of the
-  split-screen application remains installed and running.
+  split-screen application remains installed and running. Navigation handle and pop-over change
+  different methods of RightScreenHome, so LivePatch chains the two packages on one file.
 - Track swap: only the `key 34 CHANNEL_UP` / `key 35 CHANNEL_DOWN` lines, which all 105
-  `daudio_*_base.kl` layouts in the captured image share, so the recipe names no file. It edits
-  the layouts the car's `daudio_*` input devices loaded (`KeyLayoutFile` in `dumpsys input`), plus
-  any layout it already backed up so disabling restores it. Each file's stock is its backup or
-  the untouched file; both lines must be present once, unswapped. Other keys, comments and
-  whitespace are retained.
+  `daudio_*_base.kl` layouts in the captured image share. The package targets the layouts the
+  car's `daudio_*` input devices loaded (`KeyLayoutFile` in `dumpsys input`), one `[patch.N]` each.
+  `livepatch/tracks/bin/swap-tracks.sh` (mksh and toolbox only) needs both lines once, unswapped,
+  keeps every other byte, and exits 10 for a layout already swapped, which LivePatch passes through.
 
-State, original bytes and per-file journals are under the root-only directory
-`/data/nemesis/backup/tilepad-tweaks`, outside the replaceable package directory.
-Configuration is validated Properties data, never sourced as shell. Settings
-changes are serialized by a file lock. Per-file write-ahead hashes allow resuming
-an interrupted process; pending configuration commits either complete or roll
-back to the last committed settings. Unsupported/conflicting files are never
-silently adopted or overwritten.
+The packs are made on a PC from Tilepad 1's V015 recipes (`tools/tweaks/recipes`) by
+`tools/livepatch/corpus_port.py --fp`, which also ports each to every archived image with porter's
+own `device()` and compares the result with that image's Tilepad 1 result. Consent ports to 13 of
+14 images (V012 is refused), and nav and pop-over to all 14; docs/LIVEPATCH.md has the details. A
+build the pack can't port to is refused by NEMESIS at install, never mis-ported.
 
-The two right-panel switches build their combined result from **one** verified
-stock backup. Disabling either preserves the other. Turning off all file tweaks
-restores exact original bytes. Updates preserve configuration and backups, and
-postinstall then runs `tweaks.sh reconcile`: a full apply of the saved settings
-with the new release's recipes, so a changed recipe reaches cars that already had
-the tweak on (changing a setting is otherwise the only thing that rewrites a file).
-A failed reconcile changes nothing and doesn't fail the install.
-Uninstall restores owned tweaks and DST and reenables the OTA client if managed
-by Disable OTA Client before removing either APK. Restoring needs only Tilepad's
-own backup and journal, not a recipe, so it also works after a downgrade or a
-release that changed or dropped a recipe, and it covers backed-up files no recipe
-names. A failed restore retains the recovery runtime. Backups are retained even after successful
-restoration, so a later conflict does not destroy the recovery record. These
-checks address interrupted processes, not a power-loss transaction across all files.
+Settings stay in `/data/nemesis/backup/tilepad-tweaks`, outside the replaceable package directory,
+as validated Properties data, never sourced as shell, and changes are serialized by a file lock.
+A configuration commit that queues jobs either completes or rolls back to the last committed
+settings.
 
-A firmware update replaces the files Tilepad patched with the new release's stock, which matches
-neither the backup nor the journal. Up to 1.3.8 Tilepad took that for another mod's change and
-refused every write, rollback included, so the pending change never cleared and Tweaks showed the
-same error for every setting (issue #60). Before any file is checked, `PatchManager` now retires a
-backup whose file has been replaced by firmware: the file is neither the backup nor Tilepad's own
-change, and either it is the stock of some recipe for that path, or the APK paired with the
-backup's recipe has changed too (Tilepad never changes an APK). The backup and journal go, the
-file is the new stock, and the saved settings apply with that release's recipe, or the tweak
-reports the firmware as unsupported if there is none yet. Any other change is still refused, and
-the message no longer repeats when the rollback fails for the same reason. Installing 1.3.9 over a
-stuck install clears it: the update's preuninstall leaves `/system` alone, and postinstall's
-reconcile recovers the pending change with the new check.
+Gates that hash firmware files (the vehicle interface, projection, EV Settings) hash the stock file
+under any LivePatch output (`nemesis livepatch stock`), so another package's patches don't make
+them refuse; ccNC for Gen5W's patches to `automotive-service.odex` and `RightScreenHome.odex`
+change methods Tilepad doesn't call (issues #59 and #61). Precondition runs in the app, which can't
+read underneath an output, so the runtime records the vehicle files' stock hashes for each boot in
+`/data/nemesis/backup/tilepad/status/stock.properties`. Support logs list `nemesis livepatch
+status`, the queue and each tweak package's `tilepad-source`, with LivePatch's own log for each;
+compatibility logs hash and copy stock files.
 
-NEMESIS 1.17's LivePatch (`09-LivePatch.md` upstream) mounts other packages' patched copies over
-`/system` files instead of writing them. Tilepad 1.3 checks and patches the files as the firmware
-ships them, so a gated file with a mount of its own in `/proc/mounts` makes the gate say that
-another NEMESIS package replaces it through LivePatch, rather than calling the firmware
-unsupported. ccNC for Gen5W, for example, mounts its own `automotive-service.odex` (volume strip)
-and `RightScreenHome.odex` (side pop-ups), so on those cars the vehicle tweaks, Navigation Handle
-and Right-Hand Pop-Over stay unavailable (issues #59 and #61).
+**Moving from Tilepad 1.3.** 1.3 patched `/system` itself and kept each original in
+`files/<name>/stock` with a journal of what it wrote. NEMESIS removes the old version before the new
+one's preinstall, so 2.0's preinstall can't refuse without leaving no Tilepad at all, and LivePatch
+takes what is in `/system` as stock, so 1.3's changes have to come out first. Preinstall runs
+`TweaksCommand migrate` from the staged APK (`Migration`): a file still exactly what 1.3 wrote goes
+back to its backup, an original one just loses its backup, and anything else (a firmware update
+since, another mod, or 1.3's change under another package's LivePatch output, which can be read
+through `livepatch stock` but not written) is left as it is with its backup kept, logged and listed
+in support logs. Postinstall then installs the apps with `pm install -r` and removes 1.3's own APK
+copies from `/system/app` (only what is really there, by `livepatch stock`), and postinstall's
+reconcile queues a package for each file tweak that was on. Settings carry over, and so do the
+apps' own data: postinstall's `pm install -r` over 1.3's system-app copies is an update of a system
+app, and Android keeps the update and its data when the system copy is gone at the next boot.
 
-`scripts/remove.sh` is the whole uninstall: preuninstall runs it, and so does the
-USB uninstall, after NEMESIS's own uninstall or in its place when the package is
-missing (an update interrupted after NEMESIS removed the old version). It also
-clears what interrupted installs and writes leave: rollback copies in
-`/data/nemesis/backup/tilepad-install` (postinstall refuses to run while a failed
-rollback's copies are there), `*.tilepad-new` temporary files in `/system`, and
-the dex caches the restore runtime creates. Preuninstall treats a run as an update
-only when the incoming package is staged and NEMESIS's command line (the hook's
-parent) isn't an `uninstall` or `wipe`, so a stage left by a killed install can't
-skip the restore.
+`scripts/remove.sh` is the whole uninstall: preuninstall runs it, and so does the USB uninstall,
+after NEMESIS's own uninstall or in its place when the package is missing (an update interrupted
+after NEMESIS removed the old version). The tweak packages depend on Tilepad, so NEMESIS refuses
+to uninstall Tilepad while one is installed; the USB uninstall removes them first. The restore
+command puts back anything Tilepad 1.3 patched itself, then DST and the OTA client. remove.sh also
+clears what 1.3's interrupted installs and writes left (rollback copies in
+`/data/nemesis/backup/tilepad-install`, `*.tilepad-new` files and its APK copies in `/system`) and
+the dex caches the restore runtime creates. Preuninstall treats a run as an update only when the
+incoming package is staged and NEMESIS's command line (the hook's parent) isn't an `uninstall` or
+`wipe`, so a stage left by a killed install can't skip the restore.
 
-Disable equivalent Cabinwright/other patches before enabling the corresponding
-Tilepad switch. Existing foreign modifications show as unavailable. Keep the USB
-uninstall bundle, which includes a signed runtime and patch recipes to restore
-owned changes even when Tilepad's package directory is missing. Its
-`tilepad/restore-tweaks.sh` can restore tweaks without removing the launcher;
-NEMESIS can run it as a root execute script. It does not reboot automatically.
+The USB uninstall bundle includes a signed runtime, so it works even when Tilepad's package
+directory is missing. Its `tilepad/restore-tweaks.sh` can restore Tilepad 1.3's files, DST and
+the OTA client without removing the launcher; NEMESIS can run it as a root execute script. It does
+not reboot automatically.
 
-An explicit one-time tool can adopt the exact known legacy handle-only patch
+Tilepad 1.x history: an explicit one-time tool could adopt the exact known legacy handle-only patch
 without rewriting its active code. This was completed on the owner's car on
 November 4, preserving the user's other settings. It verifies the complete
 stock-to-patched relationship and paired APK before creating ownership records;
@@ -836,7 +863,7 @@ sh tools/build_apk.sh --sdk-only
 
 It requires a cached API 19 `android.jar` or `TILEPAD_API19_JAR`. Both APKs use the
 existing pinned Tilepad signing key, SHA-1 v1 signatures, aligned resources and
-DEX 035. The bundles include both APKs, recipes and the upstream MIT notice.
+DEX 035. The bundles include both APKs, the LivePatch packs and tools, and the upstream MIT notice.
 
 ```sh
 sh tools/tweaks/test-host.sh

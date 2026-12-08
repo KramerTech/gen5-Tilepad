@@ -79,7 +79,7 @@ final class Updater {
         WifiManager wifi = (WifiManager) c.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
         if (wifi == null || !wifi.isWifiEnabled()) {
             PackageManager pm = c.getPackageManager();
-            // Stock US units: the radio only runs the CarPlay/Android Auto hotspot until Tilepad's Wi-Fi tile allows more.
+            // Stock US units: the radio only runs the CarPlay/Android Auto hotspot until the Wi-Fi tile installs Enable Wireless Features.
             if (pm.hasSystemFeature("com.hkmc.software.wifi.module") && !pm.hasSystemFeature("android.hardware.wifi"))
                 return new NetworkProblem("This head unit's Wi-Fi is set up only for wireless CarPlay and Android Auto. To let it join a network, hold the ★ button and tap Tilepad's Wi-Fi tile (it needs a restart).", false);
             return new NetworkProblem("Wi-Fi is off. Turn it on and connect to a network (a phone hotspot works), then check again. Tilepad only downloads over Wi-Fi, never the car's built-in modem.", true);
@@ -154,7 +154,7 @@ final class Updater {
     }
     /**
      * The newest Tilepad release this head unit can install. A newer one that NEMESIS would refuse
-     * here, such as Tilepad 2 on NEMESIS 1.16 (its depends asks for usb-handler 1.17.2, which carries
+     * here, such as Tilepad 2 on NEMESIS 1.16 (its depends asks for usb-handler 1.17.3, which carries
      * NEMESIS's own version), is passed over for the newest one it would take. When none newer
      * would, the newest is offered with the reason it can't be installed.
      */

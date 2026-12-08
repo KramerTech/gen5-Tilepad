@@ -1,85 +1,49 @@
 #!/system/bin/sh
-# Install both signed APKs as one staged operation; keep old versions for rollback.
+# Installs Tilepad and Tweaks as ordinary apps (install_apps), then removes Tilepad 1.3's own copies
+# from /system/app. Each file tweak that is on needs its own package (tilepad.<tweak>), built from
+# this release's files: queued to NEMESIS, which installs them after this job and asks for one restart.
+# A car moving from Tilepad 1.3 with its Wi-Fi client on gets Enable Wireless Features instead (below).
 . /data/nemesis/apps/tilepad/scripts/common.sh
-
+. /data/nemesis/apps/tilepad/scripts/remove.sh
 fail() { log "postinstall: FAILED: $*"; exit 1; }
-# Owned tweak files follow this release's recipes, which may differ from the ones that wrote them.
-# A failure leaves every file as it was, still restorable from its backup, so it doesn't fail the install.
-reconcile_tweaks() {
-    [ -d "$TWEAKS_STATE" ] || return 0
-    if sh "$HERE/bin/tweaks.sh" reconcile; then
-        log "postinstall: tweak files match this release"
-    else
-        log "postinstall: WARN: tweak files not reconciled; they keep their current changes until a tweak is switched"
-    fi
-}
 [ -f "$DEX" ] && [ -f "$TWEAKSDEX" ] || fail "bundle must contain Tilepad.apk and Tweaks.apk"
-if [ -f "$SYSAPK" ] && [ -f "$TWEAKS_SYSAPK" ] \
-    && same_file "$DEX" "$SYSAPK" && same_file "$TWEAKSDEX" "$TWEAKS_SYSAPK"; then
-    log "postinstall: both APKs already current"
-    reconcile_tweaks
-    exit 0
+# Neither failure fails the install: the longstar service installs the apps when it next starts,
+# and 1.3's copies only matter until then.
+if install_apps; then
+    remove_old_system_files || log "postinstall: WARN: Tilepad 1.3's own APK copies are still in /system/app"
+else
+    log "postinstall: WARN: the apps aren't installed yet; Tilepad installs them when it next starts"
 fi
-
-[ ! -f "$WORK/rollback.failed" ] || fail "previous rollback needs recovery; copies kept in $WORK"
-rm -rf "$WORK"
-mkdir -p "$WORK" || fail "cannot create staging directory"
-NEW_SIZE=0
-OLD_SIZE=0
-for NAME in Tilepad TilepadTweaks; do
-    SRC=$DEX
-    [ "$NAME" = TilepadTweaks ] && SRC=$TWEAKSDEX
-    DST=/system/app/$NAME.apk
-    cat "$SRC" > "$WORK/$NAME.apk" && same_file "$SRC" "$WORK/$NAME.apk" || fail "cannot stage $NAME"
-    NEW_SIZE=$(( NEW_SIZE + $(file_size "$WORK/$NAME.apk") ))
-    if [ -f "$DST" ]; then
-        cat "$DST" > "$WORK/$NAME.previous" && same_file "$DST" "$WORK/$NAME.previous" || fail "cannot back up $NAME"
-        OLD_SIZE=$(( OLD_SIZE + $(file_size "$DST") ))
-    fi
-done
-FREE=$(system_free)
-# Atomic replacements temporarily need the OLD and NEW copies simultaneously.
-if [ -n "$FREE" ] && [ "$FREE" -lt $(( NEW_SIZE + 1048576 )) ]; then
-    fail "not enough space for both APKs; nothing changed"
-fi
-stop_app
-system_rw || fail "cannot remount /system"
-FAILED=0
-for NAME in Tilepad TilepadTweaks; do
-    DST=/system/app/$NAME.apk
-    if cat "$WORK/$NAME.apk" > "$DST.tilepad-new" \
-        && chown 0:0 "$DST.tilepad-new" && chmod 0644 "$DST.tilepad-new" \
-        && same_file "$WORK/$NAME.apk" "$DST.tilepad-new" \
-        && mv "$DST.tilepad-new" "$DST" && sync && same_file "$WORK/$NAME.apk" "$DST"; then
-        log "postinstall: installed $DST"
+# A failure leaves the packages as they were, and Tilepad queues them again at its next start, so it
+# doesn't fail the install.
+if [ -d "$TWEAKS_STATE" ]; then
+    if sh "$HERE/bin/tweaks.sh" reconcile; then
+        log "postinstall: tweak packages match the settings"
     else
-        FAILED=1
-        break
+        log "postinstall: WARN: tweak packages not queued; Tilepad tries again at its next start"
     fi
-done
-if [ "$FAILED" = 1 ]; then
-    ROLLBACK_FAILED=0
-    for NAME in Tilepad TilepadTweaks; do
-        DST=/system/app/$NAME.apk
-        rm -f "$DST.tilepad-new"
-        if [ -f "$WORK/$NAME.previous" ]; then
-            cat "$WORK/$NAME.previous" > "$DST" && chown 0:0 "$DST" && chmod 0644 "$DST" \
-                && same_file "$WORK/$NAME.previous" "$DST" || ROLLBACK_FAILED=1
-        else
-            rm -f "$DST" || ROLLBACK_FAILED=1
-        fi
-    done
-    sync
-    system_restore
-    if [ "$ROLLBACK_FAILED" = 1 ]; then
-        touch "$WORK/rollback.failed"
-        fail "APK rollback incomplete; recovery copies retained in $WORK"
-    fi
-    rm -rf "$WORK"
-    fail "APK install failed; both previous APKs restored"
 fi
-system_restore
-rm -rf "$WORK"
-reconcile_tweaks
-toast "Tilepad and Tweaks installed. Reboot the head unit to finish."
+# Tilepad 1.3's Wi-Fi tile wrote the client feature file into /system itself. Enable Wireless
+# Features (Tilepad's copy, WirelessFeatures) takes it over: queued, then 1.3's file goes, so
+# LivePatch builds the feature file as a new one before the restart. (Once its copy is built over
+# 1.3's file, that file has to stay: LivePatch skips an output whose stock file changed.) When it
+# can't go on (a package it can't live with), 1.3's file stays and Wi-Fi works as before. While it's
+# only queued, 1.3's record stays: Tilepad's next start queues it again if a restart cut it short.
+if [ -f "$OLD_WIFI_RECORD" ]; then
+    ADDED=0
+    while IFS='=' read KEY VALUE; do [ "$KEY" = added_xml ] && ADDED=$VALUE; done < "$OLD_WIFI_RECORD"
+    if WIRELESS=$(sh "$HERE/bin/tweaks.sh" wireless install 2>&1); then
+        log "postinstall: Tilepad 1.3's Wi-Fi client: Enable Wireless Features $WIRELESS"
+        wifi_client_xml > "$BACKUP/expected-wifi.xml"
+        if [ "$WIRELESS" = queued ] && [ "$ADDED" = 1 ] && in_stock "$WIFI_XML" && same_file "$WIFI_XML" "$BACKUP/expected-wifi.xml"; then
+            remove_stock_files "$WIFI_XML" || log "postinstall: WARN: Tilepad 1.3's $WIFI_XML is still in /system"
+        fi
+        rm -f "$BACKUP/expected-wifi.xml"
+        [ "$WIRELESS" = queued ] || rm -f "$OLD_WIFI_RECORD"
+    else
+        log "postinstall: WARN: Tilepad 1.3's Wi-Fi client stays as it was: ${WIRELESS#Tweaks: }"
+        rm -f "$OLD_WIFI_RECORD"
+    fi
+fi
+toast "Tilepad and Tweaks installed."
 exit 0

@@ -2,7 +2,6 @@ package com.tilepad.tweakcore;
 
 import static org.junit.Assert.*;
 import java.util.Arrays;
-import java.util.Collections;
 import org.junit.Test;
 
 public class LivePatchTest {
@@ -20,11 +19,10 @@ public class LivePatchTest {
         assertTrue(LivePatch.mountedIn(MOUNTS, "/system/priv-app/SystemUI.odex").isEmpty());
         assertTrue(LivePatch.mountedIn("", "/system/app/RightScreenHome.odex").isEmpty());
     }
-    @Test public void namesEachReplacedFileOnce() {
-        assertNull(LivePatch.reason(Collections.<String>emptyList()));
-        String one = LivePatch.reason(Arrays.asList("/system/framework/automotive-service.odex"));
-        assertTrue(one, one.startsWith("Another NEMESIS package replaces automotive-service.odex through LivePatch, so Tilepad can't check it."));
-        String two = LivePatch.reason(LivePatch.mountedIn(MOUNTS, "/system/framework/automotive-service.odex", "/system/app/RightScreenHome.odex"));
-        assertTrue(two, two.contains("replaces automotive-service.odex and RightScreenHome.odex through LivePatch, so Tilepad can't check them."));
+    @Test public void readsWhatLivePatchShowsFromItsStatus() {
+        String status = "wrapper=1 safe=0\n/system/priv-app/SystemUI.odex mounted\n/system/app/RightScreenHome.odex farmed\n"
+            + "/system/usr/keylayout/daudio_x_base.kl unmounted\n/system/app/Tilepad.apk farmed\n";
+        assertEquals(new java.util.HashSet<>(Arrays.asList("/system/priv-app/SystemUI.odex", "/system/app/RightScreenHome.odex", "/system/app/Tilepad.apk")),
+            LivePatch.outputsIn(status));
     }
 }

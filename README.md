@@ -7,6 +7,11 @@ of system tweaks. Tilepad is installed through [NEMESIS](https://github.com/xwtk
 its preconditioning is built on [Launchpad](https://github.com/paytondevs/gen5w-preconditioning)'s
 backend. It is developed and tested on an IONIQ 5 (NEEV23 US).
 
+Tilepad 2 needs NEMESIS 1.17.3 or later. Nothing it does writes the head unit's system files: the
+tweaks that change one are small NEMESIS LivePatch packages, which show a patched copy over the
+original and can be removed at any time. On older NEMESIS, Tilepad 1.3 keeps working, and Package
+Manager and the USB bundles only offer Tilepad 2 once NEMESIS is new enough.
+
 ![Tilepad on an IONIQ 5 head unit, showing the Wi-Fi, ADB, Tweaks and Precondition status tiles, the Nemesis Manager and Reboot Head Unit tiles, and shortcuts after them](docs/images/launcher.png)
 
 To open Tilepad, hold the steering wheel's **★** (custom) button for about a second. Hold it again
@@ -95,7 +100,11 @@ switches it back to the hotspot. The radio can't be in both modes at once, so wi
 Android Auto may not connect while Wi-Fi is on.
 
 The first time you tap the Wi-Fi tile, it may read *Hotspot only* and offer to set Wi-Fi up. That
-takes one reboot, and you only do it once.
+installs NEMESIS's own **Enable Wireless Features** package, which Tilepad brings with it, so you
+don't need anything else. It takes one reboot, and you only do it once. If another wireless
+projection package on the car can't be installed alongside Enable Wireless Features, the tile says
+which one. If you set Wi-Fi up with Tilepad 1.3, updating to Tilepad 2 moves that over to Enable
+Wireless Features, and Wi-Fi keeps working.
 
 **ADB over Wi-Fi.** The ADB tile turns ADB over Wi-Fi on and off. Tapping it while ADB is off asks
 you to confirm, because turning ADB on has serious consequences:
@@ -148,6 +157,9 @@ press it to open the highlighted tile.
 
 ## Install (from USB, with no computer needed in the car)
 
+You need NEMESIS 1.17.3 or later (NEMESIS Manager → Settings shows the version). Update NEMESIS
+first if it's older; the installer says so and changes nothing otherwise.
+
 1. **Uninstall Launchpad first** with its `Launchpad-uninstall-usb.zip`, then reboot. Tilepad
    replaces Launchpad, and it uses the same preconditioning backend and the same hold-to-open
    service. Tilepad refuses to install, whether from USB or from NEMESIS Manager, while any trace
@@ -192,6 +204,15 @@ Updates keep your tiles, your tweak settings and the ADB state. There are three 
   `adb shell /system/xbin/nemesis install --update /data/local/tmp/tilepad.zip`. Restart the head
   unit when the install has finished.
 
+**Updating from Tilepad 1.3.** Tilepad 1.3 changed system files itself, and put its two apps in
+the system apps folder. Updating to Tilepad 2 puts each of those files back as the firmware shipped
+it, installs the apps as ordinary apps (your tiles and settings carry over), then hands NEMESIS a
+package for each tweak that was on. NEMESIS installs them right after Tilepad
+and restarts the head unit once. A file Tilepad 1.3 can't safely put back (one a firmware update or
+another mod has changed since) is left as it is, and the support log lists it. If you set Wi-Fi
+up with Tilepad 1.3, NEMESIS's Enable Wireless Features takes that over in the same restart, and
+Wi-Fi keeps working.
+
 **Other NEMESIS packages.** Package Manager can also install and update other NEMESIS packages
 straight from their developers' GitHub releases, including packages that aren't in the NEMESIS
 Package Store. Under **Configure Other Software**, link a package to the GitHub repository it
@@ -205,11 +226,17 @@ install with root access.
 ## Uninstall
 
 Use `Tilepad-uninstall-usb.zip` the same way as the install, then restart the head unit. The
-uninstaller first undoes every tweak, putting each changed system file back exactly as it was.
-Then it removes Tilepad and its saved settings, including the Charge-Away Home location. If
-Tilepad turned ADB on or set Wi-Fi up, the uninstaller undoes that too. If a tweak can't be
-restored, the uninstaller stops before removing Tilepad's apps and backups, so the car is never
-left half-patched, and `tilepad-uninstall.log` on the drive says why.
+uninstaller first removes the tweaks' own NEMESIS packages (`tilepad.consent`, `tilepad.nav` and so
+on), so the original system files are in view again from the restart. Then it removes Tilepad and
+its saved settings, including the Charge-Away Home location. If Tilepad turned ADB on, the
+uninstaller turns it off, and anything Tilepad 1.3 changed itself goes back as well. Enable Wireless
+Features stays installed; uninstall it from NEMESIS Manager if you don't want Wi-Fi or wireless
+projection. If
+something can't be undone, the uninstaller stops before removing Tilepad, and
+`tilepad-uninstall.log` on the drive says why.
+
+NEMESIS Manager won't uninstall Tilepad while any of the `tilepad.*` packages is installed, since
+they depend on it. Uninstall those first there, or use the USB uninstaller, which does it for you.
 
 ## Release files
 
@@ -254,27 +281,31 @@ Attach the `tilepad-log-….zip` from the drive to a
 [problem report](https://github.com/KramerTech/gen5-Tilepad/issues/new?template=problem.md) and
 say what you expected and what you saw instead. Besides everything the compatibility report holds,
 this log covers the last few minutes: what was on screen, which apps opened, the messages from the
-right-hand panel and the startup screen, Tilepad's service log, and whether each patched file is
-still as Tilepad set it. Media, call, contact, radio and driver-profile messages are left out.
+right-hand panel and the startup screen, Tilepad's service log, and NEMESIS's state for each
+tweak's package (installed, queued or refused, and what LivePatch shows). Media, call, contact, radio and driver-profile messages are left out.
 
 ## Troubleshooting
 
 - **Holding ★ does nothing.** Open NEMESIS Manager → Services and check that `tilepad/longstar`
   is running.
-- **A tweak you changed hasn't taken effect.** The tweaks that change system files take effect at
-  the next head-unit restart. The line under the tweak's checkbox says when a change is still
-  waiting for a restart.
-- **A tweak is unavailable.** Either your firmware isn't supported yet, or another mod has already
-  changed the same file. Select the tweak to see which it is. For unsupported firmware, submit a
-  compatibility report as described above. For another mod, turn off that mod's matching patch
-  first. Tilepad 1.3 works with the files as the firmware ships them, so a tweak whose file another
-  NEMESIS 1.17 package replaces through LivePatch (ccNC for Gen5W does, for example) stays
-  unavailable while that package is installed.
-- **Tweaks shows an error after a firmware update.** A firmware update puts back the stock files
-  that Tilepad patched. From 1.3.9, Tilepad notices this and patches the new files with your
-  settings. On 1.3.8 or earlier, Tweaks can get stuck on an error about a changed file instead.
-  Install the latest Tilepad from its USB update bundle (`Tilepad-update-usb.zip` on the
-  [releases page](https://github.com/KramerTech/gen5-Tilepad/releases)) to clear it.
+- **A tweak you changed hasn't taken effect.** Switching one of the tweaks that change system files
+  (Skip Startup Safety Brief, the track buttons, the nav handle and the pop-over) hands NEMESIS a
+  small package to install or remove. NEMESIS does that in the background, usually within a minute,
+  and then offers to restart the head unit; the change takes effect from that restart. The line
+  under the tweak's checkbox says while NEMESIS is working on it, and when a change is still waiting
+  for a restart.
+- **A tweak is unavailable.** Select the tweak to see why. If NEMESIS refused its package, the reason
+  is NEMESIS's own: usually another NEMESIS package already changes the same code, or the patch
+  doesn't fit your firmware's build. Turn the tweak off and on again to retry. For a firmware that
+  isn't supported yet, submit a compatibility report as described above. Other packages' LivePatch
+  changes (ccNC for Gen5W's, for example) don't stop the other tweaks, which check the firmware's
+  own files underneath.
+- **Tweaks shows an error after a firmware update with Tilepad 1.3.8 or earlier.** Those versions
+  can get stuck on an error about a changed file. Install the latest Tilepad from its USB update
+  bundle (`Tilepad-update-usb.zip` on the
+  [releases page](https://github.com/KramerTech/gen5-Tilepad/releases)) to clear it. With Tilepad 2,
+  NEMESIS checks each patched file against the firmware at every start: after a firmware update it
+  shows the new original and rebuilds the tweak's patch for it.
 - **Check for Updates fails.** It needs Wi-Fi with internet access, and the head unit's clock has
   to be set before GitHub's certificate can be checked. The message in Package Manager says which
   one is the problem.
@@ -320,7 +351,15 @@ These parts aren't Tilepad's to license, and the license doesn't cover them:
   `PreconditioningService`, `PreconditioningSnapshot` and `VehiclePort` in
   `app/src/main/java/com/tilepad/`, and `PreconditioningControllerTest` and
   `PreconditioningProfileTest` in `app/src/test/java/com/tilepad/`.
-- The patch recipes in `nemesis-package/tweaks/patches/` contain hashes, offsets and short runs of
-  bytes from Hyundai's and Kia's own software, which belong to them.
+- The patch recipes in `tools/tweaks/recipes/` contain hashes, offsets and short runs of
+  bytes from Hyundai's and Kia's own software, which belong to them. So do the LivePatch packs in
+  `livepatch/*/pack/`: they hold fingerprints of Hyundai's app code (class and method names and
+  hashes), Tilepad's edits in Hyundai's code, and, for a few firmware builds, whole Hyundai methods
+  as Tilepad changes them.
 - Code based on [Cabinwright tweaks](https://github.com/cabinwright/tweaks) keeps its MIT license,
   which is in `nemesis-package/notices/Cabinwright-MIT.txt`.
+- Tilepad's package includes NEMESIS's Enable Wireless Features package, unchanged from the
+  NEMESIS store (`third_party/wireless.projection/`, and `wireless/` in the package). It's under
+  the GNU Affero General Public License v3.0, whose text is beside it, and its source is
+  [its repository](https://github.com/xwtk/wireless.projection); the source of its one compiled
+  file is copied beside it too.

@@ -4,6 +4,8 @@ import static org.junit.Assert.*;
 
 import java.io.*;
 import java.security.*;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Properties;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -28,16 +30,16 @@ public class SelfUpdateTest {
         return m;
     }
     @Test public void aReleaseNeedingNewerNemesisIsRefusedBeforeDownload() {
-        Properties two = depends("!paytondev.launchpad,!hmgapi,usb-handler@>=1.17.2");
-        assertEquals("needs NEMESIS 1.17.2 or later, and this head unit has NEMESIS 1.16.7. Update NEMESIS first, then check again.",
+        Properties two = depends("!paytondev.launchpad,!hmgapi,usb-handler@>=1.17.3");
+        assertEquals("needs NEMESIS 1.17.3 or later, and this head unit has NEMESIS 1.16.7. Update NEMESIS first, then check again.",
             SelfUpdate.unmet(two, unit("usb-handler", "1.16.7", "tilepad", "1.3.10")));
-        assertNull(SelfUpdate.unmet(two, unit("usb-handler", "1.17.2", "tilepad", "1.3.10")));
+        assertNull(SelfUpdate.unmet(two, unit("usb-handler", "1.17.3", "tilepad", "1.3.10")));
         assertNull(SelfUpdate.unmet(two, unit("usb-handler", "1.17.10")));
         // A NEMESIS without the core package, or with an unreadable version, doesn't meet it either.
         assertNotNull(SelfUpdate.unmet(two, unit()));
         assertNotNull(SelfUpdate.unmet(two, unit("usb-handler", "")));
         assertEquals("can't be installed alongside hmgapi. Uninstall hmgapi first.",
-            SelfUpdate.unmet(two, unit("usb-handler", "1.17.2", "hmgapi", "")));
+            SelfUpdate.unmet(two, unit("usb-handler", "1.17.3", "hmgapi", "")));
         // Tilepad 1's own depends only refuses the two packages it can't live with.
         assertNull(SelfUpdate.unmet(depends("!paytondev.launchpad,!hmgapi"), unit("usb-handler", "1.16.7")));
         assertNull(SelfUpdate.unmet(new Properties(), unit()));
@@ -57,9 +59,9 @@ public class SelfUpdateTest {
         base.name = "Base"; base.version = "1.2"; app.name = "App"; app.version = "3.0"; app.requires = "base@>=1.2";
         SelfUpdate.requirements(java.util.Arrays.asList(base, app), unit("base", "1.0"));
         SelfUpdate.Item tilepad = new SelfUpdate.Item("tilepad", new File("z"), "", null);
-        tilepad.name = "Tilepad"; tilepad.version = "2.0.0"; tilepad.requires = "usb-handler@>=1.17.2";
+        tilepad.name = "Tilepad"; tilepad.version = "2.0.0"; tilepad.requires = "usb-handler@>=1.17.3";
         try { SelfUpdate.requirements(java.util.Arrays.asList(tilepad), unit("usb-handler", "1.16.7")); fail(); }
-        catch (IOException expected) { assertTrue(expected.getMessage(), expected.getMessage().startsWith("Tilepad 2.0.0 needs NEMESIS 1.17.2 or later")); }
+        catch (IOException expected) { assertTrue(expected.getMessage(), expected.getMessage().startsWith("Tilepad 2.0.0 needs NEMESIS 1.17.3 or later")); }
     }
 
     @Test public void theEmbeddedCertificateIsTheOneThatSignsTheApks() throws Exception {
@@ -301,7 +303,7 @@ public class SelfUpdateTest {
         assertEquals("installed", r.getProperty("item.dashcam.state")); assertEquals("installed", r.getProperty("item.tilepad.state"));
         // Dashcam is new here, so it installs without --update.
         assertEquals("install " + new File(dir, "dashcam.zip").getPath() + "\ninstall --update " + new File(dir, SelfUpdate.ZIP).getPath()
-            + "\nroot 1000 -c setprop sys.powerctl reboot\n", new String(Files.read(new File(dir, "calls")), "UTF-8"));
+            + "\nqueue run\nroot 1000 -c setprop sys.powerctl reboot\n", new String(Files.read(new File(dir, "calls")), "UTF-8"));
         assertFalse(new File(dir, SelfUpdate.ZIP).exists());
         assertFalse(new File(dir, SelfUpdate.SIGNATURE).exists());
         assertFalse(new File(dir, "dashcam.zip").exists());
@@ -389,5 +391,19 @@ public class SelfUpdateTest {
         Signature s = Signature.getInstance("SHA256withRSA"); s.initSign(with); s.update(Files.read(zip));
         File sig = new File(zip.getPath() + ".sig"); Files.write(sig, s.sign());
         return sig;
+    }
+    @Test public void theScreenWaitsForNemesissQueueBeforeTheRestartIsOverdue() {
+        List<LivePatchTweaks.Job> queue = new ArrayList<>();
+        assertNull(SelfUpdate.finishing(queue));
+        // A failed job from before doesn't hold anything up.
+        queue.add(new LivePatchTweaks.Job(1, "install", "projection.carplay-aa", "failed", "dep-missing", "Wireless CarPlay"));
+        assertNull(SelfUpdate.finishing(queue));
+        queue.add(new LivePatchTweaks.Job(2, "install", "tilepad.nav", "running", "", "Tilepad: Hide Right-Hand Nav Handle"));
+        queue.add(new LivePatchTweaks.Job(3, "install", "tilepad.popover", "queued", "", "Tilepad: Disable Right-Hand Pop-Over"));
+        assertEquals("NEMESIS is installing Tilepad: Hide Right-Hand Nav Handle, then 1 more. A package built for this car's software takes a few minutes the first time.",
+            SelfUpdate.finishing(queue));
+        queue.remove(1);
+        assertEquals("NEMESIS has 1 more package to install. A package built for this car's software takes a few minutes the first time.",
+            SelfUpdate.finishing(queue));
     }
 }

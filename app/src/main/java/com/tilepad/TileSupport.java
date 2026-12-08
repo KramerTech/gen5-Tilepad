@@ -23,8 +23,9 @@ final class TileSupport {
     /**
      * On a Hyundai unit the module flag says a radio is fitted, and android.hardware.wifi says
      * client mode is allowed. That is how Hyundai's own Wi-Fi service and settings app read them.
-     * Stock US units ship without android.hardware.wifi. Wireless projection mods add it only
-     * when asked (HMG Leafia Plus's LEAFIA-WIFI-CLIENT), and so does the Wi-Fi tile.
+     * Stock US units ship without android.hardware.wifi. Wireless projection mods add it: Enable
+     * Wireless Features (wireless.projection, which the Wi-Fi tile installs) always, HMG Leafia
+     * Plus when asked (LEAFIA-WIFI-CLIENT).
      * Elsewhere (emulator, test devices) Android's flag decides both.
      * A simulated vehicle (debug build on an emulator) always gets the preconditioning tile.
      */

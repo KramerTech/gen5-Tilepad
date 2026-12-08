@@ -8,6 +8,10 @@
 # is an update and keep the APK. It lives in tmp, so clearing it is safe.
 rm -rf "$STAGE"
 
+# The tweak packages depend on Tilepad, so NEMESIS removes them first.
+for ID in $(tweak_packages); do
+    run "$NEMESIS" uninstall "$ID" || finish 1
+done
 if pkg_installed; then
     run "$NEMESIS" uninstall "$PKG_ID" || finish 1
 else
@@ -16,7 +20,7 @@ fi
 
 # Whatever NEMESIS's uninstall didn't cover: a missing package (an update interrupted after the
 # old version was removed), a manual (README/ADB) install, or what an interrupted install left.
-# Uses the runtime and recipes on this drive. Changes nothing once everything is gone.
+# Uses the runtime on this drive. Changes nothing once everything is gone.
 run remove_tilepad sh "$LIBDIR/restore-tweaks.sh" || finish 1
 # That runtime ran from the drive: drop the dex cache Dalvik made for it (named after its path).
 RUNTIME=$LIBDIR/recovery/Tilepad.apk
@@ -28,7 +32,13 @@ rm -f "/data/dalvik-cache/$CACHE@classes.dex"
 
 OK=0
 if pkg_installed; then say "FAIL: $PKG_ID still registered"; OK=1; else say "ok: $PKG_ID not registered"; fi
-if [ -f "$SYSAPK" ]; then say "FAIL: $SYSAPK still present"; OK=1; else say "ok: $SYSAPK removed"; fi
-if [ -f "$TWEAKS_SYSAPK" ]; then say "FAIL: Tweaks APK still present"; OK=1; else say "ok: Tweaks APK removed"; fi
+if [ -n "$(tweak_packages)" ]; then say "FAIL: tweak packages still registered: $(tweak_packages)"; OK=1; else say "ok: no tweak packages"; fi
+for F in "$SYSAPK" "$TWEAKS_SYSAPK"; do
+    if [ -f "$F" ] && in_stock "$F"; then say "FAIL: $F still in /system"; OK=1; else say "ok: no $F"; fi
+done
+android_env
+for APP in $APPS; do
+    if pm path "${APP%%:*}" >/dev/null 2>&1; then say "FAIL: ${APP%%:*} still installed"; OK=1; else say "ok: ${APP%%:*} uninstalled"; fi
+done
 if [ -d "$TWEAKS_STATE" ]; then say "FAIL: $TWEAKS_STATE still present"; OK=1; else say "ok: tweaks restored"; fi
 finish $OK

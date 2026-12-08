@@ -2,6 +2,7 @@
 """Build the NEMESIS package and USB install/update/uninstall bundles; never installs or connects to a car."""
 import argparse
 import configparser
+import hashlib
 from pathlib import Path
 import re
 import shutil
@@ -10,6 +11,13 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE_ID = "tilepad"
 ACTIONS = ("install", "update", "uninstall")
+# Enable Wireless Features, the Wi-Fi client Tilepad queues (WirelessFeatures.java): the NEMESIS
+# store's release, unchanged, from third_party/ (AGPL-3.0; its README says where the source is).
+# The package carries it under wireless/ with its license and the source of its one compiled file.
+WIRELESS_ID = "wireless.projection"
+WIRELESS_VERSION = "2.0.5"
+WIRELESS_SHA256 = "1e79fbb2e687339dab769b209d54a07146bf00acd5e00ff3da8881cce6c42f2c"
+WIRELESS_DIR = ROOT / "third_party" / WIRELESS_ID
 
 def pack(source, destination):
     with zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED) as archive:
@@ -25,6 +33,26 @@ def require_signed(apk):
     if not any(n.startswith("META-INF/") and n.upper().endswith((".RSA", ".DSA", ".EC")) for n in names):
         raise SystemExit(f"{apk} is not signed; build it with tools/build_apk.sh (it goes into /system/app)")
 
+def wireless_features(package):
+    """Copies the pinned Enable Wireless Features into the package's wireless/, checked."""
+    source = WIRELESS_DIR / f"{WIRELESS_ID}-{WIRELESS_VERSION}.zip"
+    if hashlib.sha256(source.read_bytes()).hexdigest() != WIRELESS_SHA256:
+        raise SystemExit(f"{source} doesn't match WIRELESS_SHA256")
+    with zipfile.ZipFile(source) as archive:
+        ini = configparser.ConfigParser(interpolation=None)
+        ini.read_string(archive.read("NEMESIS.data").decode("utf-8"))
+    meta = ini["nemesis"]
+    if meta.get("id") != WIRELESS_ID or meta.get("package-version") != WIRELESS_VERSION:
+        raise SystemExit(f"{source} isn't {WIRELESS_ID} {WIRELESS_VERSION}")
+    bundled = re.search(r'BUNDLED = "wireless/" \+ ID \+ ".zip"', (ROOT / "tweaks-core/src/main/java/com/tilepad/tweakcore/WirelessFeatures.java").read_text())
+    if not bundled:
+        raise SystemExit("WirelessFeatures.BUNDLED must be wireless/<id>.zip, where the build puts it")
+    target = package / "wireless"
+    (target / "native").mkdir(parents=True)
+    shutil.copy2(source, target / f"{WIRELESS_ID}.zip")
+    for name in ("LICENSE", "README.md", "native/NemAp.java", "native/build.sh"):
+        shutil.copy2(WIRELESS_DIR / name, target / name)
+
 def check_descriptor(path):
     # NEMESIS refuses these at install time; fail the build instead.
     ini = configparser.ConfigParser(interpolation=None)
@@ -32,8 +60,16 @@ def check_descriptor(path):
     meta = ini["nemesis"]
     dotted = re.compile(r"\d+(\.\d+)*")
     problems = []
-    if meta.get("version") != "1.2":
-        problems.append("version must be 1.2 (the descriptor format, LivePatch's; Tilepad's own goes in package-version)")
+    if meta.get("version") != "1.3":
+        problems.append("version must be 1.3 (the descriptor format: LivePatch with fingerprint packs; Tilepad's own goes in package-version)")
+    # The tweak packages Tilepad builds on the car ask for the same NEMESIS (LivePatchTweaks.NEMESIS_MIN).
+    core_min = re.search(r'NEMESIS_MIN = "([\d.]+)"', (ROOT / "tweaks-core/src/main/java/com/tilepad/tweakcore/LivePatchTweaks.java").read_text())
+    # A LivePatch file added to an app folder turns it into a symlink overlay, which Android 4.4
+    # resolves other apps' code through: the apps are installed with pm instead (common.sh install_apps).
+    for section in ini.sections():
+        target = ini[section].get("target", "")
+        if section.startswith("file.") and re.match(r"/system/(priv-)?app/", target):
+            problems.append(f"[{section}] must not add {target}: install apps with pm (install_apps)")
     # Tilepad 2 needs LivePatch. usb-handler carries NEMESIS's own version, so this depends is the
     # NEMESIS requirement, and the USB scripts check the same version before they change anything.
     need = re.search(r"(?:^|,)usb-handler@>=([\d.]+)(?:,|$)", meta.get("depends", ""))
@@ -42,6 +78,8 @@ def check_descriptor(path):
         problems.append("depends must require usb-handler@>=<the NEMESIS version with the LivePatch Tilepad needs>")
     elif not usb_min or usb_min.group(1) != need.group(1):
         problems.append(f"usb/tilepad/lib.sh NEMESIS_MIN must be {need.group(1)}, as in depends")
+    elif not core_min or core_min.group(1) != need.group(1):
+        problems.append(f"LivePatchTweaks.NEMESIS_MIN must be {need.group(1)}, as in depends")
     if meta.get("id") != PACKAGE_ID:
         problems.append(f"id must be {PACKAGE_ID}")
     if not dotted.fullmatch(meta.get("package-version", "")):
@@ -88,9 +126,20 @@ def main():
             target = package / path.relative_to(ROOT / "nemesis-package")
             target.parent.mkdir(parents=True, exist_ok=True)
             copy_lf(path, target)
+    # Each file tweak's LivePatch files (packs, the track tool), which
+    # Tilepad builds its tweak packages from on the car.
+    for path in sorted((ROOT / "livepatch").rglob("*")):
+        if path.is_file():
+            target = package / "livepatch" / path.relative_to(ROOT / "livepatch")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if path.suffix == ".sh":
+                copy_lf(path, target)
+            else:
+                shutil.copy2(path, target)
     (package / "app").mkdir()
     shutil.copy2(apk, package / "app/Tilepad.apk")
     shutil.copy2(tweaks_apk, package / "app/Tweaks.apk")
+    wireless_features(package)
     check_descriptor(package / "NEMESIS.data")
 
     dist = ROOT / "dist"
@@ -111,7 +160,6 @@ def main():
             recovery = scripts / "recovery"
             recovery.mkdir()
             shutil.copy2(apk, recovery / "Tilepad.apk")
-            shutil.copytree(ROOT / "nemesis-package/tweaks/patches", recovery / "patches")
         if action != "uninstall":
             (usb / "packages").mkdir()
             shutil.copy2(package_zip, usb / f"packages/{PACKAGE_ID}.zip")

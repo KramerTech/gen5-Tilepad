@@ -38,7 +38,7 @@ def porter(cp, *args, check=True):
 
 def recipes():
     out = []
-    for f in sorted((ROOT / "nemesis-package/tweaks/patches").glob("*.properties")):
+    for f in sorted((ROOT / "tools/tweaks/recipes").glob("*.properties")):
         p = dict(l.split("=", 1) for l in f.read_text().splitlines() if "=" in l and not l.startswith("#"))
         if "stockSha256" in p:
             p["recipe"] = f.name

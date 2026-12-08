@@ -34,6 +34,18 @@ public final class TweaksCommand {
                     System.out.println("installing=" + selfUpdate(args));
                     return;
                 }
+                // Tilepad 2's preinstall, after NEMESIS removed 1.3: put back the files 1.3 patched,
+                // before LivePatch reads them as stock. Reports each file; never fails the install.
+                if (args.length == 1 && args[0].equals("migrate")) {
+                    for (String line : Migration.run(Platform.STATE, Platform.system())) System.out.println(line);
+                    return;
+                }
+                // The Wi-Fi tile and the move from 1.3: Tilepad's copy of Enable Wireless Features, queued.
+                if (args.length == 2 && args[0].equals("wireless") && args[1].equals("install")) {
+                    System.out.println(WirelessFeatures.install(Platform.PACKAGES, new File(Platform.HOME, WirelessFeatures.BUNDLED),
+                        System.getenv("NEMESIS_JOB") != null));
+                    return;
+                }
                 boolean restoring = args.length == 1 && args[0].equals("restore");
                 // Recovery must still be possible when a pending enable can no longer
                 // complete (e.g. a conflicting file). Restore supersedes that intent.
@@ -43,11 +55,12 @@ public final class TweaksCommand {
                 // Settings reads configuration and small runtime files only. Compatibility
                 // checks remain mandatory in the write transaction; status is the full audit.
                 if (args.length == 1 && args[0].equals("settings")) { printStatus(c, false); return; }
-                // After an update: rewrite owned files with this release's recipes (one may have changed)
-                // and the saved settings. Postinstall runs it, before the restart an install needs anyway.
+                // After an install or update: queue each file tweak's package that isn't as configured
+                // or was built from an older Tilepad's files. Postinstall runs it, inside NEMESIS's job.
                 if (args.length == 1 && args[0].equals("reconcile")) {
-                    Platform.patches().apply(c, null, Platform.boot());
-                    System.out.println("Owned files match this release's recipes.");
+                    List<String> queued = LivePatchTweaks.apply(Platform.PACKAGES, new File(Platform.HOME), c, null);
+                    for (String line : queued) System.out.println("queued " + line);
+                    System.out.println(queued.isEmpty() ? "Tweak packages match the settings." : "NEMESIS installs these next.");
                     return;
                 }
                 if (args.length == 1 && args[0].equals("status")) { printStatus(c, true); return; }
@@ -91,6 +104,8 @@ public final class TweaksCommand {
                     transaction().commit(c); printStatus(c, false); return;
                 }
                 if (args.length == 1 && args[0].equals("restore")) {
+                    // Files Tilepad 1.3 patched itself (a USB uninstall straight from 1.3), then every tweak off.
+                    for (String line : Migration.run(Platform.STATE, Platform.system())) System.out.println(line);
                     for (String id : Config.IDS) c.set(id, "false");
                 } else if (args.length >= 3 && args.length % 2 == 1 && (args[0].equals("set") || args[0].equals("update"))) {
                     for (int i = 1; i < args.length; i += 2) c.set(args[i], args[i + 1]);
@@ -102,11 +117,11 @@ public final class TweaksCommand {
                     if (c.needsVehicleCheck(previous)) Platform.requireVehicle();
                     if (c.needsDualZoneCheck(previous)) Platform.requireDualZone();
                     if (c.enabled("dst") && c.dstChanged(previous)) DstRules.baseOffsetMinutes(Platform.property("persist.sys.timezone"));
-                } else throw new IllegalArgumentException("Usage: settings | summary | status | report | support | home | restore | reconcile | self-update {ID FILE CHECK INNER}… | update-source add ID OWNER/REPO | update-source remove ID | update-owners NAME,… | uninstall ID | set/update/options KEY VALUE [KEY VALUE…]");
+                } else throw new IllegalArgumentException("Usage: settings | summary | status | report | support | home | restore | reconcile | migrate | wireless install | self-update {ID FILE CHECK INNER}… | update-source add ID OWNER/REPO | update-source remove ID | update-owners NAME,… | uninstall ID | set/update/options KEY VALUE [KEY VALUE…]");
                 // Intent survives termination between a /system write and config commit.
                 if (restoring) transaction().commitFull(c); else transaction().commit(c);
                 if (args[0].equals("update")) { printStatus(c, false); return; }
-                System.out.println("Saved. Static file changes take effect after a head-unit restart.");
+                System.out.println("Saved. File tweaks take effect after the restart NEMESIS asks for once it has installed them.");
             }
         } catch (Exception e) { System.err.println("Tweaks: " + e.getMessage()); System.exit(1); }
     }
@@ -162,7 +177,7 @@ public final class TweaksCommand {
         return new Transaction(Platform.STATE, new Transaction.Apply() {
             @Override public void run(Config next, Config previous, boolean rollback) throws Exception {
                 otaClient().apply(next, previous);
-                Platform.patches().apply(next, previous, Platform.boot());
+                LivePatchTweaks.apply(Platform.PACKAGES, new File(Platform.HOME), next, previous);
                 if (next.changedFrom(previous, "dst")) {
                     if (!next.enabled("dst")) DstController.restore();
                     else if (rollback) DstController.update(next, System.currentTimeMillis());
@@ -182,6 +197,7 @@ public final class TweaksCommand {
         Properties out = (Properties) c.values.clone();
         for (String key : new String[]{"region", "threshold", "driver", "wheel", "passenger", "driverLevel", "passengerLevel", "units", "homeLat", "homeLon"}) out.setProperty(key, c.get(key));
         String vehicleError = null;
+        List<LivePatchTweaks.Job> jobs = Platform.PACKAGES.jobs();
         if (verify) try { Platform.requireVehicle(); } catch (Exception e) { vehicleError = e.getMessage(); }
         for (String id : Config.IDS) {
             out.setProperty(id, Boolean.toString(c.enabled(id)));
@@ -196,12 +212,17 @@ public final class TweaksCommand {
                     if (id.equals("projection")) ProjectionController.requireSupported();
                     else if (id.equals("chargeaway")) ScheduledCharging.requireSupported();
                     else if (id.equals("ota")) otaClient().check(c);
-                    else if (!id.equals("dst") && !id.equals("heaters") && !id.equals("sync") && !id.equals("driveronly")) Platform.patches().check(id, c);
+                    else if (id.equals("tracks") && LivePatchTweaks.loadedLayouts(Platform.exec("dumpsys", "input")).isEmpty())
+                        throw new IOException("The car's steering-wheel key layout wasn't found. Capture and submit a log to help add compatibility.");
                 }
             } catch (Exception e) { reason = e.getMessage(); }
+            // A file tweak NEMESIS refused (a conflict, a build its pack can't port to) says why.
+            if (reason.isEmpty() && isFileTweak(id)) reason = LivePatchTweaks.refusal(id, c.enabled(id), jobs);
             out.setProperty("unavailable." + id, reason);
             File status = new File(Platform.STATE, "status-" + id);
             if (status.isFile()) out.setProperty("status." + id, new String(Files.read(status), "UTF-8"));
+            String progress = isFileTweak(id) ? LivePatchTweaks.progress(id, c.enabled(id), jobs) : "";
+            if (!progress.isEmpty()) out.setProperty("status." + id, progress);
         }
         // fitted.<heater>: whether the car reports that heater; absent when it can't be read.
         if (verify && vehicleError == null) for (String key : new String[]{"driver", "passenger", "wheel"}) {
@@ -240,6 +261,10 @@ public final class TweaksCommand {
         for (String id : sources.stringPropertyNames()) out.setProperty("source." + id, sources.getProperty(id));
         out.setProperty("owners", SelfUpdate.owners(SelfUpdate.OWNERS));
         return out;
+    }
+    private static boolean isFileTweak(String id) {
+        for (String f : Config.FILE_IDS) if (f.equals(id)) return true;
+        return false;
     }
     private TweaksCommand() { }
 }
