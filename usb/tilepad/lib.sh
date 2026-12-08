@@ -1,4 +1,4 @@
-# Shared by the USB install/update/uninstall scripts. NEMESIS runs them as
+# Shared by the USB install/update/uninstall/cleanup scripts. NEMESIS runs them as
 # `/system/bin/sh <USB>/tilepad/<action>.sh` (root, cwd = USB root).
 # common.sh is a copy of nemesis-package/scripts/common.sh added by the bundle builder.
 LIBDIR=${0%/*}
@@ -77,6 +77,17 @@ refuse_if_hmgapi() {
     finish 1
 }
 
+# remove.sh's last resort for a file still in /system after a plain remount: a folder another
+# package adds a file to through LivePatch is a read-only overlay. NEMESIS takes the overlays down
+# until `remount ro`, then rebuilds them from the real folders. Only these USB scripts do this.
+remove_under_overlays() {
+    "$NEMESIS" remount rw --bypass-livepatch || return 1
+    for F; do rm -f "$F"; done
+    sync
+    "$NEMESIS" remount ro
+}
+OVERLAY_REMOVE=remove_under_overlays
+
 longstar_state() {
     "$NEMESIS" service status "$PKG_ID/longstar" 2>/dev/null | {
         IFS='|' read QNAME MODE STATE PID
@@ -109,6 +120,11 @@ verify_installed() {
     done
     if [ "$STATE" = running ]; then say "ok: service $PKG_ID/longstar running"
     else say "FAIL: service $PKG_ID/longstar is '${STATE:-unknown}'"; OK=1; fi
+    # Not failures, but worth the cleanup bundle once the head unit has restarted.
+    [ -d "$TWEAKS_STATE/files" ] && say "NOTE: some files Tilepad 1.3 patched couldn't be put back yet. After the restart, run Tilepad-cleanup-usb.zip."
+    for F in "$SYSAPK" "$TWEAKS_SYSAPK"; do
+        [ -f "$F" ] && in_stock "$F" && say "NOTE: Tilepad 1.3's $F is still in /system. After the restart, run Tilepad-cleanup-usb.zip."
+    done
     return $OK
 }
 

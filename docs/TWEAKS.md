@@ -858,6 +858,18 @@ the dex caches the restore runtime creates. Preuninstall treats a run as an upda
 incoming package is staged and NEMESIS's command line (the hook's parent) isn't an `uninstall` or
 `wipe`, so a stage left by a killed install can't skip the restore.
 
+The package's scripts never take LivePatch's overlays down (`nemesis remount rw
+--bypass-livepatch`): NEMESIS Manager asks before installing a package whose scripts can, so a file
+of Tilepad 1.3's in a folder another package has an overlay on stays, and the log says so. The USB
+scripts can (`remove_under_overlays` in `usb/tilepad/lib.sh`, which `remove.sh` calls when it's
+there), and `Tilepad-cleanup-usb.zip` (`usb/tilepad/cleanup.sh`) is the tool for it: with a 2.x or
+no package registered, it runs Migration with its drive runtime while the overlays step aside,
+removes 1.3's APK copies once Tilepad 2's apps are installed, and lists what's left (kept backups,
+1.3 files, failed or interrupted `tilepad.*` jobs) in `tilepad-cleanup.log`. Migration leaves every
+target `nemesis livepatch status` lists, in any state (`LivePatch.targetsIn`): with the overlays
+aside, or before a restart, a LivePatch copy's real file is in view, and changing it would make
+LivePatch skip that copy. The USB update's log notes 1.3 files still there.
+
 The USB uninstall bundle includes a signed runtime, so it works even when Tilepad's package
 directory is missing. Its `tilepad/restore-tweaks.sh` can restore Tilepad 1.3's files, DST and
 the OTA client without removing the launcher; NEMESIS can run it as a root execute script. It does

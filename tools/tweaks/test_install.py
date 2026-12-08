@@ -253,6 +253,79 @@ mv() {
         env = dict(os.environ, FIXTURE=str(self.base), **extra)
         return subprocess.run(["sh", str(usb / "uninstall.sh")], env=env, capture_output=True, text=True)
 
+    def usb_cleanup(self, registered="", version="2.0.0", migrate=None, **extra):
+        """The real USB cleanup, lib.sh and remove.sh, with fixture paths, a NEMESIS stand-in and a drive-side runtime stand-in."""
+        usb = self.base / "usb/tilepad"
+        (usb / "recovery").mkdir(parents=True, exist_ok=True)
+        (usb / "common.sh").write_text(self.common.read_text() + '\npkg_registered() { [ -n "$REGISTERED" ]; }\nandroid_env() { :; }\n'
+                                       'APPS="com.tilepad:$DEX com.tilepad.tweaks:$TWEAKSDEX"\napp_current() { [ "$APPS_CURRENT" = 1 ]; }\n')
+        (usb / "lib.sh").write_text((ROOT / "usb/tilepad/lib.sh").read_text())
+        (usb / "cleanup.sh").write_text((ROOT / "usb/tilepad/cleanup.sh").read_text())
+        (usb / "remove.sh").write_text(self.remove_script())
+        (usb / "recovery/Tilepad.apk").write_bytes(b"runtime")
+        self.write("package/NEMESIS.data", f"[nemesis]\nid=tilepad\npackage-version={version}\n".encode())
+        # Stepping LivePatch's overlays aside makes the fixture's read-only folders writable again.
+        nemesis = self.base / "nemesis"
+        nemesis.write_text('#!/bin/sh\necho "$*" >> "$FIXTURE/nemesis-calls"\n'
+                           '[ "$*" = "remount rw --bypass-livepatch" ] && chmod -R u+w "$FIXTURE/system"\nexit 0\n')
+        nemesis.chmod(0o755)
+        # The runtime on the drive: migrate puts 1.3's patched files back (here: drops its backups).
+        bin = self.base / "bin"
+        bin.mkdir(exist_ok=True)
+        migrate = migrate or 'rm -rf "$FIXTURE/state/files"; echo "/system/app/RightScreenHome.odex: put back the original"'
+        (bin / "app_process").write_text('#!/bin/sh\necho "$*" >> "$FIXTURE/runtime-calls"\n'
+                                          f'case "$*" in *migrate) {migrate} ;; esac\n')
+        (bin / "app_process").chmod(0o755)
+        env = dict(os.environ, FIXTURE=str(self.base), REGISTERED=registered, PATH=f"{bin}:{os.environ['PATH']}", **extra)
+        return subprocess.run(["sh", str(usb / "cleanup.sh")], env=env, capture_output=True, text=True)
+
+    def calls(self, name):
+        path = self.base / name
+        return path.read_text() if path.exists() else ""
+
+    def test_cleanup_changes_nothing_while_tilepad_1_is_installed(self):
+        result = self.usb_cleanup("tilepad", "1.3.11")
+        self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+        self.assertIn("Tilepad 1.3.11 is installed", result.stdout)
+        self.assertTrue((self.base / "system/app/Tilepad.apk").exists())
+        self.assertEqual("", self.calls("nemesis-calls") + self.calls("runtime-calls"))
+
+    def test_cleanup_removes_13s_copies_from_under_an_overlay_once_tilepad_2s_apps_are_in(self):
+        # Another package added a file to /system/app: a plain remount leaves the folder read-only.
+        (self.base / "system/app").chmod(0o555)
+        self.addCleanup((self.base / "system/app").chmod, 0o755)
+        result = self.usb_cleanup("tilepad", APPS_CURRENT="1")
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertFalse((self.base / "system/app/Tilepad.apk").exists())
+        self.assertFalse((self.base / "system/app/TilepadTweaks.apk").exists())
+        self.assertEqual("remount rw --bypass-livepatch\nremount ro\nqueue list\n", self.calls("nemesis-calls"))
+        self.assertIn("nothing of Tilepad 1.3 is left", result.stdout)
+
+    def test_cleanup_keeps_13s_copies_while_they_are_the_only_apps(self):
+        result = self.usb_cleanup("tilepad")
+        self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+        self.assertTrue((self.base / "system/app/Tilepad.apk").exists())
+        self.assertIn("Restart the head unit, then run this again", result.stdout)
+        result = self.usb_cleanup("")
+        self.assertIn("Install Tilepad 2 (Tilepad-update-usb.zip)", result.stdout)
+        self.assertTrue((self.base / "system/app/Tilepad.apk").exists())
+
+    def test_cleanup_puts_back_13s_patched_files_with_the_drive_runtime_overlays_aside(self):
+        self.write("state/files/RightScreenHome.odex/journal.properties", b"path=/system/app/RightScreenHome.odex\n")
+        result = self.usb_cleanup("tilepad", APPS_CURRENT="1")
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn("TweaksCommand migrate", self.calls("runtime-calls"))
+        self.assertIn("RightScreenHome.odex: put back the original", result.stdout)
+        self.assertTrue(self.calls("nemesis-calls").startswith("remount rw --bypass-livepatch\nremount ro\n"))
+        self.assertIn("tilepad-cleanup.log", "".join(p.name for p in (self.base / "usb").iterdir()))
+
+    def test_cleanup_reports_a_backup_it_couldnt_put_back(self):
+        self.write("state/files/SystemUI.odex/journal.properties", b"path=/system/priv-app/SystemUI.odex\n")
+        result = self.usb_cleanup("tilepad", migrate='echo "/system/priv-app/SystemUI.odex: left as it is"', APPS_CURRENT="1")
+        self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+        self.assertIn("LEFT: /system/priv-app/SystemUI.odex", result.stdout)
+        self.assertIn("Open an issue on GitHub", result.stdout)
+
     def test_usb_uninstall_removes_everything_when_the_package_is_missing(self):
         # An update interrupted after NEMESIS removed the old version: no package, everything else left.
         self.write("state/config.properties", b"consent=true\n")

@@ -37,4 +37,18 @@ final class LivePatch {
         }
         return out;
     }
+    /**
+     * Every target `nemesis livepatch status` lists, whatever its state: one LivePatch built a copy
+     * of, mounted or not (stepped aside by --bypass-livepatch, waiting for a restart, damaged). Its
+     * real file must not change: LivePatch skips a copy whose stock file changed since it was built.
+     */
+    static Set<String> targetsIn(String status) {
+        Set<String> out = new HashSet<>();
+        for (String line : status.split("\n")) {
+            String t = line.trim();
+            int space = t.lastIndexOf(' ');
+            if (space > 0 && t.startsWith("/system/")) out.add(t.substring(0, space));
+        }
+        return out;
+    }
 }
