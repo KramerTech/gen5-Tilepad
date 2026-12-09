@@ -12,7 +12,7 @@ tweaks that change one are small NEMESIS LivePatch packages, which show a patche
 original and can be removed at any time. On older NEMESIS, Tilepad 1.3 keeps working, and Package
 Manager and the USB bundles only offer Tilepad 2 once NEMESIS is new enough.
 
-![Tilepad on an IONIQ 5 head unit, showing the Wi-Fi, ADB, Tweaks and Precondition status tiles, the Nemesis Manager and Reboot Head Unit tiles, and shortcuts after them](docs/images/launcher.png)
+![Tilepad on an IONIQ 5 head unit: the ADB, Wi-Fi, Tweaks and Settings and Battery Preconditioning status tiles (preconditioning waiting, with the battery at 63°F and a 70° target), Nemesis Manager, Reboot Head Unit and Open Charge Port Door, the steering wheel and seat heat tiles, and Battery Watchdog and Dashcam shortcuts](docs/images/launcher.png)
 
 To open Tilepad, hold the steering wheel's **★** (custom) button for about a second. Hold it again
 to close Tilepad. A short press of ★ still does whatever Hyundai's Button settings assign to it.
