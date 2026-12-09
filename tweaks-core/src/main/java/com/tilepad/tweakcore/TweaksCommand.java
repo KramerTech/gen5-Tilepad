@@ -20,6 +20,10 @@ public final class TweaksCommand {
                     Config summary = load(); int enabled = 0;
                     for (String id : Config.IDS) if (summary.enabled(id)) enabled++;
                     System.out.println("enabled=" + enabled + "\ntotal=" + Config.IDS.length);
+                    // The system tiles hidden in Tweaks › System Tiles, for the launcher.
+                    StringBuilder hidden = new StringBuilder();
+                    for (String key : Config.TILE_KEYS) if (!summary.checked(key)) hidden.append(hidden.length() == 0 ? "" : ",").append(key);
+                    System.out.println("hiddenTiles=" + hidden);
                     // Whether this boot started with the nav handle hidden, so the launcher can
                     // drop the inset that keeps tiles clear of it.
                     try {
@@ -44,6 +48,17 @@ public final class TweaksCommand {
                 if (args.length == 2 && args[0].equals("wireless") && args[1].equals("install")) {
                     System.out.println(WirelessFeatures.install(Platform.PACKAGES, new File(Platform.HOME, WirelessFeatures.BUNDLED),
                         System.getenv("NEMESIS_JOB") != null));
+                    return;
+                }
+                // The Charge Port tile: the charge-port door opens, in Park, on firmware Tilepad has inspected.
+                // ISystemService.getGearPStatus (0x24, 1 = Park) and IBCMService.requestChargeLockDoor(false)
+                // (0x54) have the same codes on every archived image (docs/TWEAKS.md).
+                if (args.length == 2 && args[0].equals("chargeport") && args[1].equals("open")) {
+                    Platform.requireVehicle();
+                    if (Platform.integer("com.hkmc.micom.system", "com.hkmc.micom.ISystemService", 0x24) != 1)
+                        throw new IOException("The car isn't in Park. Shift into Park, then try again.");
+                    Platform.command("com.hkmc.micom.bcm", "com.hkmc.bcm.IBCMService", 0x54, 0);
+                    System.out.println("opened");
                     return;
                 }
                 boolean restoring = args.length == 1 && args[0].equals("restore");
@@ -95,7 +110,9 @@ public final class TweaksCommand {
                 if (args.length >= 3 && args.length % 2 == 1 && args[0].equals("options")) {
                     String[] pairs = new String[args.length - 1];
                     System.arraycopy(args, 1, pairs, 0, pairs.length);
-                    printStatus(transaction().updateHeaterOptions(pairs), false);
+                    Config updated = transaction().updateHeaterOptions(pairs);
+                    syncCarUnits(previous, updated);
+                    printStatus(updated, false);
                     return;
                 }
                 if (args.length == 1 && args[0].equals("home")) {
@@ -117,9 +134,10 @@ public final class TweaksCommand {
                     if (c.needsVehicleCheck(previous)) Platform.requireVehicle();
                     if (c.needsDualZoneCheck(previous)) Platform.requireDualZone();
                     if (c.enabled("dst") && c.dstChanged(previous)) DstRules.baseOffsetMinutes(Platform.property("persist.sys.timezone"));
-                } else throw new IllegalArgumentException("Usage: settings | summary | status | report | support | home | restore | reconcile | migrate | wireless install | self-update {ID FILE CHECK INNER}… | update-source add ID OWNER/REPO | update-source remove ID | update-owners NAME,… | uninstall ID | set/update/options KEY VALUE [KEY VALUE…]");
+                } else throw new IllegalArgumentException("Usage: settings | summary | status | report | support | home | restore | reconcile | migrate | wireless install | chargeport open | self-update {ID FILE CHECK INNER}… | update-source add ID OWNER/REPO | update-source remove ID | update-owners NAME,… | uninstall ID | set/update/options KEY VALUE [KEY VALUE…]");
                 // Intent survives termination between a /system write and config commit.
                 if (restoring) transaction().commitFull(c); else transaction().commit(c);
+                syncCarUnits(previous, c);
                 if (args[0].equals("update")) { printStatus(c, false); return; }
                 System.out.println("Saved. File tweaks take effect after the restart NEMESIS asks for once it has installed them.");
             }
@@ -190,11 +208,24 @@ public final class TweaksCommand {
             @Override public String run(String... args) throws Exception { return Platform.exec(args); }
         });
     }
+    /**
+     * Tweaks' °F/°C is the car's own setting: a change to either page's unit is sent to the car, so the
+     * head unit, climate and instrument cluster change with it. Best effort: the setting is saved either way.
+     */
+    private static void syncCarUnits(Config before, Config after) {
+        String units = !after.get("units").equals(before.get("units")) ? after.get("units")
+            : !after.get("ventUnits").equals(before.get("ventUnits")) ? after.get("ventUnits") : null;
+        if (units == null) return;
+        try { if (!units.equals(Platform.carUnits())) Platform.setCarUnits(units); }
+        catch (Exception unsupported) { } // e.g. firmware Tilepad hasn't inspected: Tweaks' own unit still changes
+    }
     private static void printStatus(Config c, boolean verify) throws Exception {
         status(c, verify).store(System.out, "Tilepad Tweaks status");
     }
     private static Properties status(Config c, boolean verify) throws Exception {
         Properties out = (Properties) c.values.clone();
+        // The car's own °F/°C, which Tweaks shows its temperatures in (and adopts when it changes there).
+        try { String car = Platform.carUnits(); if (car != null) out.setProperty("carUnits", car); } catch (Exception unknown) { }
         for (String key : new String[]{"region", "threshold", "driver", "wheel", "passenger", "driverLevel", "passengerLevel", "units", "ventLow", "ventMedium", "ventHigh", "ventUnits", "ventDriver", "ventPassenger", "homeLat", "homeLon"}) out.setProperty(key, c.get(key));
         String vehicleError = null;
         List<LivePatchTweaks.Job> jobs = Platform.PACKAGES.jobs();

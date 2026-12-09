@@ -35,6 +35,18 @@ integration ports the useful backend changes instead of merging the application 
   at most one in-flight helper, with an overall 1.8-second deadline, so a hung
   Binder call cannot accumulate threads or indefinitely block the controller.
   Late or unavailable temperature falls back to the existing manual request.
+- The tile's battery temperature, from plmelancon's battery monitor (issue #56,
+  `plmelancon/gen5-Tilepad` branch `keep-warm-monitor`, `af587e2`), without its
+  monitor sheet, raw values or Keep warm. While Tilepad is on screen (the service
+  is bound), the same bounded reader runs every 10 seconds on its own thread, so a
+  blocked read never holds up the controller; nothing is read while Tilepad isn't
+  on screen. A reading older than 45 seconds isn't shown. The tile shows the
+  minimum temperature in Automatic Heaters' unit, with a bar to the profile's
+  heating threshold that stays empty until the car's conditioning indicator comes on,
+  then fills from the reading at that moment (the minimum wanders by a degree on its
+  own, which read as progress when it was measured from Start). An ETA from the rate
+  since then shows once the battery has warmed 2 °C. The state goes in the status pill. The reading is display only: Start still takes its
+  own precheck.
 - A ten-second warm advisory, without recording ownership or sending Start.
   Thresholds follow upstream: 20°C for US EV6 and IONIQ 6; 21°C for IONIQ 5 and
   Korean EV6. They are advisories, not guarantees about BMS calibration. The
@@ -56,9 +68,9 @@ scheduler-specific outside-temperature telemetry was added.
 
 | Head unit | Software suffixes |
 | --- | --- |
-| IONIQ 5 NEEV23 US | 240822*, 260206, 260507, 260903 |
+| IONIQ 5 NEEV23 US | 240822*, 251120, 260206, 260507, 260903 |
 | IONIQ 5 NEEV US | 240822, 260507, 260903 |
-| IONIQ 5 NEEV CA | 260206† |
+| IONIQ 5 NEEV CA | 260206†, 260903 |
 | IONIQ 5 NEEV KR | 260902 |
 | EV6 CVEV US | 241120, 251120, 260507 |
 | EV6 CVEV CA | 260206‡ |
@@ -127,9 +139,32 @@ subscription. No service, receiver, boot action, alarm or permission was added.
 The root star-hold service still only opens Tilepad; moving preconditioning into
 that process would couple vehicle ownership to the launcher trigger unnecessarily.
 
-Not imported: scheduled/automatic Start, the redesigned upstream app and tabs,
+### Sync of 2026-12-08 (upstream [`9e621a5d`](https://github.com/paytondevs/gen5w-preconditioning/commit/9e621a5df8))
+
+Reviewed the 37 commits since the pin. Imported:
+
+- IONIQ 5 NEEV23 US 251120 (`cc5fdd18`, `00b2dda2`): its own hash pair on the NEEV23 US device.
+- IONIQ 5 NEEV CA 260903 (`d86b4406`, tested in a car, `95ddd7f9`): the Canadian device on
+  `NEEV.CAN.0000.V016.010.260903`, reusing NEEV23 US 260903's hash pair (byte-identical files).
+  NEEV CA 260206, Tilepad's own, is unchanged.
+- From `472ca956`, its error handling only: when a Start or maintenance command has failed, a read
+  that fails afterwards (or an unrecognized indicator) reports that command's error instead of a
+  generic "status unavailable"; maintenance is one helper (`maintainIfDue`).
+
+Upstream's compatibility notes (`268119b7`) record two cars, NEEV US 240822 and 260903, on which
+Start stays unavailable: they report battery conditioning as not enabled and have no Battery
+conditioning setting, so the car has no conditioning to start. Tilepad already refuses Start then
+(the car's enabled reading must be 2), so nothing changed for them.
+
+Not imported: upstream 3.0.0's unverified-vehicle mode (`472ca956`: no firmware-hash gate, reads
+and a held-down forced Start on any firmware), which Tilepad's exact-hash gating rules out; the
+thermal arrive-by estimator and idle temperature logging (`2c83a7ee`); the HMG-API star shortcut,
+language packs, battery display units and chart changes; and the descriptor and installer changes.
+
+Not imported earlier: scheduled/automatic Start, the redesigned upstream app and tabs,
 installer changes, TUNE remapping, graphs, temperature history, continuous
-telemetry polling, or the scheduler's unverified outside-temperature scaling.
+telemetry polling (beyond the tile's on-screen reading above), or the scheduler's
+unverified outside-temperature scaling.
 The only popup additions are warm consent and confirmed activation-timeout text.
 
 ## Verification

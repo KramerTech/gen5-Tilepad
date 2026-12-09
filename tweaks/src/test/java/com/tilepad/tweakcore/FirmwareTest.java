@@ -89,4 +89,20 @@ public class FirmwareTest {
         assertSame(v015, Firmware.vehicleRelease(KIA_V016.automotive, KIA_V016.automotiveService).usm);
         assertNull(Firmware.vehicleRelease(V012.automotive, V015.automotiveService));
     }
+    @Test public void seatTileStateCodesMatchEachNumbering() {
+        // From the IUSMService stubs of every archived image (tools/compat/stubs.py).
+        Firmware.Usm v012 = Firmware.usm(V012.automotive, V012.automotiveService), v015 = Firmware.usm(V015.automotive, V015.automotiveService);
+        assertEquals(0x245, v012.driverState); assertEquals(0x246, v012.passengerState);
+        assertEquals(0x240, v012.wheelInf); assertEquals(0x241, v012.wheelStep1); assertEquals(0x242, v012.wheelStep2);
+        assertEquals(0x247, v015.driverState); assertEquals(0x248, v015.passengerState);
+        assertEquals(0x242, v015.wheelInf); assertEquals(0x243, v015.wheelStep1); assertEquals(0x244, v015.wheelStep2);
+        assertEquals(0xd3, v012.wheelPress); assertEquals(0xd4, v015.wheelPress);
+        assertEquals(0x1ea, v012.unitGet); assertEquals(0x1eb, v015.unitGet);
+        assertEquals(0x91, v012.unitSet); assertEquals(0x91, v015.unitSet);
+        // General Settings' reading: newer CAN databases answer 0/1, older ones what was set, 1/2.
+        assertEquals("F", Firmware.Usm.units(1, 2)); assertEquals("C", Firmware.Usm.units(0, 2));
+        assertEquals("F", Firmware.Usm.units(2, 0)); assertEquals("C", Firmware.Usm.units(1, 0));
+        assertNull(Firmware.Usm.units(2, 2)); assertNull(Firmware.Usm.units(0, 0));
+        assertNull(Firmware.usm(V012.automotive, V015.automotiveService));
+    }
 }

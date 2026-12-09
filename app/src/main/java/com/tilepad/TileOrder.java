@@ -7,19 +7,26 @@ import java.util.Set;
 
 /**
  * Pure tile-list encoding and editing. One tile per line, tab-separated:
- * {@code kind  component  launcher  label}. Tabs, newlines and backslashes are escaped.
- * Every core tile is always present exactly once; shortcuts are unique per component.
+ * {@code kind  component  launcher  label  slot}. Tabs, newlines and backslashes are escaped.
+ * Every core tile is always present exactly once; shortcuts are unique per component. A
+ * {@code tiles/1} list (no slots, from before tiles could be placed anywhere) reads with every tile
+ * unplaced, and the grid places them where they were (TileGrid).
  */
 final class TileOrder {
-    private static final String HEADER = "tiles/1";
+    private static final String HEADER = "tiles/2", OLD = "tiles/1";
 
     static List<TileSpec> parse(String stored) {
         List<TileSpec> tiles = new ArrayList<>();
-        if (stored != null && stored.startsWith(HEADER + "\n")) {
-            for (String line : stored.substring(HEADER.length() + 1).split("\n")) {
+        String header = stored == null ? "" : stored.startsWith(HEADER + "\n") ? HEADER : stored.startsWith(OLD + "\n") ? OLD : "";
+        if (!header.isEmpty()) {
+            for (String line : stored.substring(header.length() + 1).split("\n")) {
                 TileSpec tile = parseLine(line);
                 if (tile != null) tiles.add(tile);
             }
+        }
+        if (tiles.isEmpty()) {
+            // A fresh install (or a list that couldn't be read): every system tile in its default square.
+            for (TileSpec.Kind kind : TileSpec.CORE) tiles.add(TileSpec.core(kind).withSlot(TileSpec.defaultSlot(kind)));
         }
         return normalize(tiles);
     }
@@ -30,16 +37,24 @@ final class TileOrder {
             out.append(tile.kind.name()).append('\t')
                 .append(escape(tile.component)).append('\t')
                 .append(tile.launcher ? '1' : '0').append('\t')
-                .append(escape(tile.label)).append('\n');
+                .append(escape(tile.label)).append('\t')
+                .append(tile.slot).append('\n');
         }
         return out.toString();
     }
 
-    /** Drops duplicates and restores missing core tiles at their default position. */
+    /** Each listed tile's slot, by id; others keep theirs. */
+    static List<TileSpec> withSlots(List<TileSpec> tiles, java.util.Map<String, Integer> slots) {
+        List<TileSpec> out = new ArrayList<>();
+        for (TileSpec tile : tiles) out.add(slots.containsKey(tile.id) ? tile.withSlot(slots.get(tile.id)) : tile);
+        return out;
+    }
+
+    /** Drops duplicates and the old Add shortcut tile, and restores missing core tiles at their default position. */
     static List<TileSpec> normalize(List<TileSpec> input) {
         List<TileSpec> tiles = new ArrayList<>();
         Set<String> seen = new HashSet<>();
-        for (TileSpec tile : input) if (seen.add(tile.id)) tiles.add(tile);
+        for (TileSpec tile : input) if (tile.kind != TileSpec.Kind.ADD && seen.add(tile.id)) tiles.add(tile);
         for (int i = 0; i < TileSpec.CORE.length; i++) {
             TileSpec.Kind kind = TileSpec.CORE[i];
             if (seen.contains(kind.coreId)) continue;
@@ -90,13 +105,10 @@ final class TileOrder {
         return out;
     }
 
-    /** New shortcuts go just before the Add tile, wherever the user has put it. */
+    /** A new shortcut, in the slot it carries (the Add shortcut square it was picked from). */
     static List<TileSpec> add(List<TileSpec> tiles, TileSpec shortcut) {
         List<TileSpec> out = new ArrayList<>(tiles);
-        if (find(out, shortcut.id) != null) return out;
-        int at = out.size();
-        for (int i = 0; i < out.size(); i++) if (out.get(i).kind == TileSpec.Kind.ADD) at = i;
-        out.add(at, shortcut);
+        if (find(out, shortcut.id) == null) out.add(shortcut);
         return out;
     }
 
@@ -107,14 +119,18 @@ final class TileOrder {
 
     private static TileSpec parseLine(String line) {
         String[] fields = line.split("\t", -1);
-        if (fields.length != 4) return null;
+        if (fields.length != 4 && fields.length != 5) return null;
         TileSpec.Kind kind;
         try { kind = TileSpec.Kind.valueOf(fields[0]); }
         catch (IllegalArgumentException e) { return null; }
-        if (kind != TileSpec.Kind.SHORTCUT) return TileSpec.core(kind);
+        int slot = -1;
+        if (fields.length == 5) {
+            try { slot = Math.max(-1, Integer.parseInt(fields[4])); } catch (NumberFormatException e) { slot = -1; }
+        }
+        if (kind != TileSpec.Kind.SHORTCUT) return TileSpec.core(kind).withSlot(slot);
         String component = unescape(fields[1]);
         if (component == null || component.indexOf('/') <= 0) return null;
-        return TileSpec.shortcut(component, "1".equals(fields[2]), unescape(fields[3]));
+        return TileSpec.shortcut(component, "1".equals(fields[2]), unescape(fields[3])).withSlot(slot);
     }
 
     private static String escape(String value) {

@@ -60,8 +60,8 @@ takes Automatic Ventilation's options too.
 | --- | --- | --- | --- |
 | Automatic Daylight Saving Time | Synchronizes the OEM DST flag and Date/Time checkbox | US/Canada, Europe, or none | No |
 | Skip Startup Safety Brief | Uses the OEM agreement path instead of building the consent screen at boot; every later request (driver picker, profile password, post-update notice) still opens it | None | Yes |
-| Automatic Heaters | One request to selected heaters each time the car is turned on in the cold; the passenger seat waits for the front passenger's belt (polled once a second until the car is turned off); never continuously overrides manual settings | Threshold, °F/°C, driver/wheel/passenger checkboxes, independent seat levels 1–3 | Next car start |
-| Automatic Ventilation | One ventilation request to selected seats each time the car is turned on in warm weather, at Low, Medium or High by the highest threshold the outside temperature reaches; only seats the car reports as ventilated; the passenger seat waits for the front passenger's belt as it does for the heaters; nothing is ventilated on a start that meets Automatic Heaters' threshold while that tweak is on; never continuously overrides manual settings | Low/Medium/High thresholds, °F/°C, driver/passenger checkboxes, all its own | Next car start |
+| Automatic Heaters | One request per heater each time the car is turned on in the cold: the wheel on its own threshold, each seat at the strongest level switched on whose threshold the temperature is at or below; the passenger seat waits for the front passenger's belt (polled once a second until the car is turned off) and its level comes from the temperature read again then; never continuously overrides manual settings | A threshold and switch for the wheel and for each seat's Low, Medium and High; °F/°C | Next car start |
+| Automatic Ventilation | One ventilation request per seat each time the car is turned on in warm weather, at the strongest level switched on whose threshold the temperature is at or above; only seats the car reports as ventilated; the passenger seat waits for the belt and reads the temperature again, as for the heaters; a seat Automatic Heaters heats (or one of whose heat levels is met) is never ventilated; never continuously overrides manual settings | A threshold and switch for each seat's Low, Medium and High, °F/°C, all its own | Next car start |
 | Swap Steering-Wheel Track Buttons | Reverses keys 34/35; up advances, down goes back | None | Yes |
 | Hide Right-Hand Nav Handle | Forces the stock handle controller's hidden path, and keeps Split Screen off (the handle is its only off switch); shown under the pop-over entry and always on while the pop-over is disabled | None | Yes |
 | Disable Right-Hand Pop-Over | Blocks the shared right-side OSD request path and renderer | None | Yes |
@@ -176,28 +176,48 @@ or a clock dated before 2020 cause a visible error rather than a guessed write.
 Disabling restores the original OEM flag and checkbox where they still match
 Tilepad's last applied state.
 
-The heater threshold is stored in tenths of a degree Celsius. °F/°C is a display
-choice; decoded sensor readings retain fractional precision. Both raw and decoded
-DATC fields must be valid. Raw zero, `ff`, `ffff`, absent fields and unreasonable
-temperatures are rejected. Temperature equal to the threshold does not trigger.
-Disabling automation does not switch off heaters that are already running.
+Each heater threshold is stored in tenths of a degree Celsius: `wheelAt`, and
+`driver1At`…`driver3At` and `passenger1At`…`passenger3At` for Low, Medium and High,
+each with its switch (`wheel`, `driver1`…, `passenger1`…). Until they're saved they
+come from the settings before them (`Config.seatDefault`): a car that set Automatic
+Heaters up with one `threshold` and a `driverLevel`/`passengerLevel` keeps exactly that,
+only that level on at that threshold, the others kept in order around it; a fresh
+install starts at 55, 50 and 45 °F, the wheel at 55 °F. A seat heats at the strongest
+level switched on whose threshold the temperature is at or below. The page keeps a
+seat's levels at least one whole degree of the unit shown apart (each stronger level
+colder) and moves the others along (`Config.spaced`); switching °F/°C rounds each
+threshold to a whole degree of the new unit and spaces them again, so no two levels
+show the same value. Decoded sensor readings retain fractional precision. Both raw
+and decoded DATC fields must be valid. Raw zero, `ff`, `ffff`, absent fields and
+unreasonable temperatures are rejected. Disabling automation does not switch off
+heaters that are already running.
+
+The passenger seat waits for the belt when the car start's temperature meets one of
+its levels. When the front passenger buckles up, the runtime reads the temperature
+again and heats at the level that reading calls for (none if it has warmed past every
+threshold, the car start's reading if none can be read). What each heater or seat
+level started is recorded for this boot in `status/heaters.started` and
+`status/ventilation.started` (level, the reading and the threshold it met, tenths °C),
+which the page shows on its orange cards.
 
 The verified commands are `IUSMService` 213/214 for driver/passenger seats and
 `IVRService` 16 for the actual steering-wheel actuator. Seat request values are
 6/7/8 for Low/Medium/High, not literal 1/2/3. An accepted Binder request is reported
 as a request; the app does not claim it proves physical heating.
 
-Automatic Ventilation keeps its own settings: three thresholds (`ventLow`,
-`ventMedium`, `ventHigh`, defaults 27.0, 30.0 and 32.0 °C) stored in tenths of a
-degree Celsius, its own display unit (`ventUnits`) and its own seats (`ventDriver`,
-`ventPassenger`). A temperature at or above a threshold reaches it, and the highest
-threshold reached picks the level. It sends the same `IUSMService` seat requests as
-the heaters with the ventilation values 3/4/5 for Low/Medium/High, and only to a
-seat whose equipment signal (below) reads 6, heated and ventilated. The two tweaks
-work with or without each other, but one start never both heats and ventilates:
-with Automatic Heaters on, a start whose temperature is at or below the heater
-threshold (possible only when the thresholds overlap) ventilates nothing, including
-when the temperature crosses that threshold between the two tweaks' readings.
+Automatic Ventilation keeps its own settings: a threshold and switch for each seat's
+Low, Medium and High (`ventDriver1At`…, `ventPassenger1At`…, `ventDriver1`…), stored in
+tenths of a degree Celsius, and its own display unit (`ventUnits`). Until they're saved
+they come from its shared thresholds before them (`ventLow`, `ventMedium`, `ventHigh`,
+defaults 27.0, 30.0 and 32.0 °C) and seat choices (`ventDriver`, `ventPassenger`). A
+seat is ventilated at the strongest level switched on whose threshold the temperature
+is at or above (each stronger level warmer), and the passenger seat waits for the belt
+and reads the temperature again, as for the heaters. It sends the same `IUSMService`
+seat requests as the heaters with the ventilation values 3/4/5 for Low/Medium/High,
+and only to a seat whose equipment signal (below) reads 6, heated and ventilated. The
+two tweaks work with or without each other, but a seat is never both heated and
+ventilated: with Automatic Heaters on, a seat that was heated this drive, or one of
+whose heat levels the temperature meets, isn't ventilated.
 Disabling it does not switch off ventilation that is already running.
 
 ## Climate tweak details
@@ -261,6 +281,45 @@ Manager's `SetupReceiver` (press-count trigger). With ★ set to an action (here
 `CONNECTIVITY_SHORTCUT`), the car runs that action on the release instead, after a
 short press and after a hold alike. A short press is left alone; during a hold the
 longstar daemon blocks the action (see TECHNICAL.md).
+
+## Launcher vehicle tiles
+
+The launcher calls these itself, in its own process over Binder (the services check no caller
+permission, only `dump()` does), and only on firmware in `Firmware.java`; elsewhere the tiles
+stay dimmed or hidden. Every code below is the same method on every archived image, with V012's
+and V014.010's IUSMService numbering where noted.
+
+- **Open Charge Port Door** (from eclipseempire/hkmc-chargeport-button, MIT): `ISystemService`
+  0x24 `getGearPStatus` (1 = Park) greys the tile out of Park, and the root runtime's
+  `chargeport open` checks Park again, then sends `IBCMService` 0x54 `requestChargeLockDoor(false)`
+  (BCMService sends the door-open frame; `true` sends another value whose meaning wasn't
+  established, so there's no Close). That repo reads no door status, so the tile only opens.
+- **Seat heat and vent**: the values Vehicle Settings' warmer popup uses
+  (`SWRCFrontSeatHeatVentUtils`). `setFrontSeatHeatDrvStep`/`AstStep` (V015 0xd5/0xd6, V012
+  0xd4/0xd5) take 2 off, 3/4/5 ventilation Low/Medium/High, 6/7/8 heat; `getFrontSeatHeat_DrvState`
+  /`AstState` (0x247/0x248, V012 0x245/0x246) read back on the same scale. The equipment option
+  (`_DrvOption`/`_AstOption`) says which levels a seat has: 1 heat Low and High, 2 heat Low to
+  High, 3 and 4 the same for ventilation, 5 both with two levels, 6 both with three. Checked on the
+  IONIQ 5 (option 2): driver 2 read back 2 and 6 read back 6 within two seconds.
+- **Temperature unit**: Tweaks' °F/°C switch is the car's own, `IUSMService.getTemperatureUnit`
+  (0x1eb, V012 and V014 0x1ea; the getter reads status index 0x12b, V012 0x12a) and
+  `setTemperatureUnit` (0x91 on every image, the same `sendUnitInfo(2, value)` body everywhere):
+  set with 1 °C and 2 °F, as General Settings › Units sends them (its `celcius_check` and
+  `fahrenheit_check` radio buttons). It reads back the way General Settings reads it: when
+  `ISystemService.getCANDBGeneration` (0x22 on every image) is above 0 the getter answers 0 for °C
+  and 1 for °F, otherwise 1 and 2. The IONIQ 5, set to °F, read 1. The backend reports it as `carUnits` in its settings, and sends a change of
+  `units` or `ventUnits` on to the car; Tweaks adopts the car's unit when it opens, and both pages
+  share one unit. The launcher reads it for the Precondition tile's battery temperature.
+- **Steering wheel**: one press of the warmer popup's button, `setSWRC_SteeringwheelWarmerSet` (0xd4,
+  V012 and V014 0xd3, one before `setFrontSeatHeatDrvStep` on every archived image; `USMService`
+  passes it to `sendSWRC(0, value)`, the same method body everywhere). It's a button, not a setting:
+  the popup sends 1 when a finger touches it and 0 when the finger lifts (or the popup closes while
+  held), and the car toggles the heater at each press. So the tile sends 1, then 0 200 ms later. That
+  explains the earlier result here, 0 alone doing nothing and 1 turning the heater off.
+  `IVRService` 16 (1 on, 2 off), which Automatic Heaters uses to turn the wheel on, isn't used by the
+  tile: on the IONIQ 5 the wheel came back on after its off. The state is read from
+  `getSWRC_SteeringwheelHeatingSWInf` (0x242, V012 0x240), which names the indicator, `HeatIndStep1`
+  or `HeatIndStep2` (0x243/0x244, V012 0x241/0x242): 0 off, 1 on (2 also on, for a two-step wheel).
 
 ## Projection and Charge-Away details
 

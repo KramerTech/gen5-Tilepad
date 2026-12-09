@@ -13,7 +13,7 @@ import android.graphics.drawable.Drawable;
 final class Glyph extends Drawable {
     enum Kind {
         WIFI, WIFI_OFF, BATTERY_HEAT, TERMINAL, BUG, CAR, REBOOT, PLUS, MINUS, PENCIL, SEARCH, BACK,
-        BACKSPACE, CHECK, CLOSE, ALERT, CHEVRON_DOWN, SHIFT, APPS, TWEAKS
+        BACKSPACE, CHECK, CLOSE, ALERT, CHEVRON_DOWN, SHIFT, APPS, TWEAKS, PLUG
     }
 
     private Kind kind;
@@ -115,6 +115,13 @@ final class Glyph extends Drawable {
                 canvas.drawCircle(17f, 13.5f, 1.1f, fill);
                 break;
             case REBOOT: reboot(canvas); break;
+            case PLUG:
+                // A charging plug: two pins, the body, and its cable.
+                canvas.drawLine(9.5f, 3f, 9.5f, 8f, stroke);
+                canvas.drawLine(14.5f, 3f, 14.5f, 8f, stroke);
+                rect(canvas, 6.5f, 8f, 17.5f, 15f, 3f);
+                canvas.drawLine(12f, 15f, 12f, 21f, stroke);
+                break;
             case PLUS:
                 canvas.drawLine(12f, 5f, 12f, 19f, stroke);
                 canvas.drawLine(5f, 12f, 19f, 12f, stroke);

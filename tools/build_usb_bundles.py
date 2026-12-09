@@ -60,6 +60,11 @@ def check_descriptor(path):
     meta = ini["nemesis"]
     dotted = re.compile(r"\d+(\.\d+)*")
     problems = []
+    # The favicon NEMESIS shows for the shortcut and in its lists (meta.c): inside the package, a PNG or JPEG up to 256 KiB.
+    icon = path.parent / meta.get("favicon", "")
+    data = icon.read_bytes() if meta.get("favicon") and icon.is_file() else b""
+    if not data.startswith(b"\x89PNG") or len(data) > 256 * 1024:
+        problems.append("favicon must be a PNG of at most 256 KiB inside the package (tools/make_favicon.py)")
     if meta.get("version") != "1.3":
         problems.append("version must be 1.3 (the descriptor format: LivePatch with fingerprint packs; Tilepad's own goes in package-version)")
     # The tweak packages Tilepad builds on the car ask for the same NEMESIS (LivePatchTweaks.NEMESIS_MIN).
@@ -125,7 +130,10 @@ def main():
         if path.is_file():
             target = package / path.relative_to(ROOT / "nemesis-package")
             target.parent.mkdir(parents=True, exist_ok=True)
-            copy_lf(path, target)
+            if path.suffix == ".png":
+                shutil.copy2(path, target)
+            else:
+                copy_lf(path, target)
     # Each file tweak's LivePatch files (packs, the track tool), which
     # Tilepad builds its tweak packages from on the car.
     for path in sorted((ROOT / "livepatch").rglob("*")):

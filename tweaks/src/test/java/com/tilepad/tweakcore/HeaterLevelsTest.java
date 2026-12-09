@@ -1,0 +1,69 @@
+package com.tilepad.tweakcore;
+
+import org.junit.Test;
+import java.util.Arrays;
+import java.util.Properties;
+import static org.junit.Assert.*;
+
+public class HeaterLevelsTest {
+    private static Config config(String... pairs) {
+        Config c = new Config(new Properties());
+        for (int i = 0; i < pairs.length; i += 2) c.set(pairs[i], pairs[i + 1]);
+        return c;
+    }
+    @Test public void aFreshInstallStartsAt55_50_45AndTheWheelAt55() {
+        Config c = config();
+        assertEquals(128, c.number("wheelAt")); assertTrue(c.checked("wheel"));
+        for (String seat : new String[]{"driver", "passenger"}) {
+            assertEquals(128, c.number(seat + "1At")); assertEquals(100, c.number(seat + "2At")); assertEquals(72, c.number(seat + "3At"));
+        }
+        for (int level = 1; level <= 3; level++) { assertTrue(c.checked("driver" + level)); assertFalse(c.checked("passenger" + level)); }
+    }
+    @Test public void anOldSetupKeepsItsOneThresholdAndLevelPerSeat() {
+        Config c = config("threshold", "50", "driverLevel", "2", "passenger", "true", "passengerLevel", "1", "wheel", "false");
+        assertEquals(50, c.number("wheelAt")); assertFalse(c.checked("wheel"));
+        assertFalse(c.checked("driver1")); assertTrue(c.checked("driver2")); assertFalse(c.checked("driver3"));
+        assertEquals(50, c.number("driver2At"));
+        // The other levels stay in order around it, though they're off.
+        assertTrue(c.number("driver1At") > c.number("driver2At")); assertTrue(c.number("driver3At") < c.number("driver2At"));
+        assertTrue(c.checked("passenger1")); assertFalse(c.checked("passenger2")); assertEquals(50, c.number("passenger1At"));
+        // Exactly what it did: the driver seat on Medium, the passenger on Low, both at 5.0 °C or below.
+        assertEquals(2, HeaterPolicy.level(c, "driver", 5.0)); assertEquals(0, HeaterPolicy.level(c, "driver", 5.1));
+        assertEquals(1, HeaterPolicy.level(c, "passenger", 5.0)); assertFalse(HeaterPolicy.wheel(c, 0));
+    }
+    @Test public void automaticHeatersOnWithItsOldDefaultsKeepsThem() {
+        Config c = config("heaters", "true");
+        assertEquals(100, c.number("wheelAt")); assertTrue(c.checked("wheel"));
+        assertTrue(c.checked("driver3")); assertFalse(c.checked("driver1")); assertFalse(c.checked("driver2")); assertEquals(100, c.number("driver3At"));
+        assertFalse(HeaterPolicy.any(c, "passenger"));
+    }
+    @Test public void savedLevelsWinOverWhatTheyCameFrom() {
+        Config c = config("threshold", "50", "driverLevel", "2", "driver1", "true", "driver1At", "150");
+        assertTrue(c.checked("driver1")); assertEquals(150, c.number("driver1At")); assertTrue(c.checked("driver2"));
+    }
+    @Test public void theStrongestLevelSwitchedOnThatTheTemperatureMeets() {
+        Config c = config();
+        assertEquals(0, HeaterPolicy.level(c, "driver", 12.81)); assertEquals(1, HeaterPolicy.level(c, "driver", 12.8));
+        assertEquals(2, HeaterPolicy.level(c, "driver", 10.0)); assertEquals(3, HeaterPolicy.level(c, "driver", 7.2));
+        c.set("driver3", "false"); assertEquals(2, HeaterPolicy.level(c, "driver", -20));
+        c.set("driver2", "false"); c.set("driver1", "false"); assertEquals(0, HeaterPolicy.level(c, "driver", -20)); assertFalse(HeaterPolicy.any(c, "driver"));
+        assertTrue(HeaterPolicy.wheel(c, 12.8)); assertFalse(HeaterPolicy.wheel(c, 12.9));
+    }
+    @Test public void movingOneLevelPushesTheOthersAlong() {
+        int[] heat = {128, 100, 72};
+        Config.spaced(heat, 1, 95, -6); assertEquals("[95, 89, 72]", Arrays.toString(heat));
+        Config.spaced(heat, 3, 100, -6); assertEquals("[112, 106, 100]", Arrays.toString(heat));
+        int[] vent = {270, 300, 320};
+        Config.spaced(vent, 3, 280, 6); assertEquals("[268, 274, 280]", Arrays.toString(vent));
+        Config.spaced(vent, 1, 300, 6); assertEquals("[300, 306, 312]", Arrays.toString(vent));
+    }
+    @Test public void theNewKeysAreCheckedLikeTheOthers() {
+        Config c = config("driver2At", "-50", "passenger3", "true", "ventDriver1At", "290", "ventPassenger2", "true", "wheelAt", "600");
+        assertEquals(-50, c.number("driver2At")); assertTrue(c.checked("passenger3")); assertEquals(290, c.number("ventDriver1At"));
+        for (String[] pair : new String[][]{{"driver1At", "601"}, {"passenger4At", "10"}, {"driver2", "yes"}, {"wheelAt", "cold"}, {"ventDriver3At", "-401"}}) {
+            try { c.set(pair[0], pair[1]); fail("Accepted " + pair[0] + "=" + pair[1]); } catch (IllegalArgumentException expected) { }
+        }
+        for (String key : new String[]{"wheelAt", "driver1", "passenger3At"}) assertTrue(key, Config.isHeaterOption(key));
+        for (String key : new String[]{"ventDriver1", "ventPassenger3At"}) assertTrue(key, Config.isVentilationOption(key));
+    }
+}
