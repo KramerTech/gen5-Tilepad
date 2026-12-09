@@ -187,6 +187,7 @@ public final class TweaksRuntime {
      */
     private void closeSplitScreen() {
         try {
+            Platform.requireFeature("split");
             if (Platform.integer(SPLIT, SPLIT_INTERFACE, SPLIT_IS_READY) == 0) throw new IOException("the split screen isn't ready");
             Platform.integer(SPLIT, SPLIT_INTERFACE, SPLIT_REQUEST_ON, 0, 1, 0);
         } catch (Exception e) {
@@ -234,15 +235,14 @@ public final class TweaksRuntime {
         }
     }
     private void applyClimate(Config c) {
-        if (c.enabled("sync") || c.enabled("driveronly")) {
-            try { Platform.requireDualZone(); }
-            catch (Exception e) {
-                climate.configure(false, false);
-                for (String id : new String[]{"sync", "driveronly"}) if (c.enabled(id)) Platform.status(id, e.getMessage());
-                return;
-            }
+        boolean[] run = new boolean[2];
+        String[] ids = {"sync", "driveronly"};
+        for (int i = 0; i < ids.length; i++) {
+            if (!c.enabled(ids[i])) continue;
+            try { Platform.requireTweak(ids[i], c); run[i] = true; }
+            catch (Exception e) { Platform.status(ids[i], e.getMessage()); }
         }
-        climate.configure(c.enabled("sync"), c.enabled("driveronly"));
+        climate.configure(run[0], run[1]);
     }
     /**
      * "<boot id> on|off": the ignition as last handled. Heaters run once per car start (ignition
@@ -305,7 +305,7 @@ public final class TweaksRuntime {
                             Config c = TweaksCommand.load();
                             heaterWaiting = false;
                             if (!c.enabled("heaters")) { Platform.status("heaters", "Canceled before applying heat."); return; }
-                            Platform.requireVehicle();
+                            Platform.requireTweak("heaters", c);
                             String dump;
                             try { dump = Platform.exec("dumpsys", "com.hkmc.micom.datc"); }
                             catch (Exception e) {
@@ -460,7 +460,7 @@ public final class TweaksRuntime {
                             Config c = TweaksCommand.load();
                             ventilationWaiting = false;
                             if (!c.enabled("ventilation")) { Platform.status("ventilation", "Canceled before ventilating."); return; }
-                            Platform.requireVehicle();
+                            Platform.requireTweak("ventilation", c);
                             String dump = null; Double temperature = null;
                             try { dump = Platform.exec("dumpsys", "com.hkmc.micom.datc"); temperature = HeaterPolicy.outsideC(dump); }
                             catch (Exception unavailable) { }

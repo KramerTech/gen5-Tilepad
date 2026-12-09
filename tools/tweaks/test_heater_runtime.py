@@ -69,7 +69,8 @@ public class Platform {
  public static final Map<String, String> statuses = new LinkedHashMap<>();
  public static Firmware.Release vehicle() { return Firmware.SUPPORTED[0]; }
  public static void requireVehicle() {}
- public static void requireDualZone() {}
+ public static void requireTweak(String id, Config c) {}
+ public static void requireFeature(String feature) {}
  public static void initialize() { STATE.mkdirs(); }
  public static String boot() { return boot; }
  public static boolean ignitionOn() { return ignition; }

@@ -56,6 +56,8 @@ public final class PreconditioningService extends Service {
     @Override public void onCreate() {
         super.onCreate();
         journal = getSharedPreferences("tilepad_preconditioning", MODE_PRIVATE);
+        // The driver's go-ahead from the tile's Configure, for firmware the check can't fully confirm.
+        PreconditioningGate.setConsent(getSharedPreferences("tilepad", MODE_PRIVATE).getString("preconConsent", ""));
         thread = new HandlerThread("tilepad-vehicle"); thread.start();
         worker = new Handler(thread.getLooper());
         batteryThread = new HandlerThread("tilepad-battery"); batteryThread.start();

@@ -8,31 +8,120 @@ import android.content.Context;
 import java.io.*;
 import java.util.*;
 
-/** Root-only OEM access, gated on the exact captured vehicle API implementation. */
+/**
+ * Root-only OEM access. Firmware Firmware.java lists is used as captured; any other is checked by
+ * name (VehicleNames) and runs the same way when every call holds. What names can't confirm (a car
+ * model's climate, an EV Settings app) needs the driver's go-ahead once (requireTweak).
+ */
 public final class Platform {
     public static final File STATE = new File("/data/nemesis/backup/tilepad-tweaks");
     public static final String HOME = "/data/nemesis/apps/tilepad";
     /** A readable copy of each tweak's status, for the Tweaks screen to refresh live (STATE is root-only). */
     public static final File LIVE = new File("/data/nemesis/backup/tilepad/status");
     private static Firmware.Release vehicle;
+    private static boolean listed;
+    /** Each feature's VehicleNames verdict and the codes by name, read once; the files themselves aren't kept. */
+    private static Map<String, VehicleNames.Verdict> verdicts;
+    private static Firmware.Usm namedUsm;
+    private static Firmware.Mode namedMode;
+    private static final String UNSUPPORTED = "This firmware's vehicle interface isn't supported yet. Capture and submit a log to help add compatibility.";
     private Platform() { }
     public static void requireVehicle() throws Exception { vehicle(); }
-    /** The supported release this unit's vehicle interfaces belong to. */
+    /**
+     * This unit's vehicle interface codes: a listed release's, or else the same calls looked up by
+     * name in its own framework files (VehicleNames), which give every listed release's codes exactly.
+     */
     static Firmware.Release vehicle() throws Exception {
         if (vehicle != null) return vehicle;
+        if (Build.VERSION.SDK_INT != 19) throw new IOException(UNSUPPORTED);
         // One firmware image serves several models; the car's name is set at boot. Identical vehicle
         // framework files mean identical vehicle interfaces, whichever car the unit is in.
-        Firmware.Release found = Build.VERSION.SDK_INT != 19 ? null : Firmware.vehicleRelease(
+        Firmware.Release found = Firmware.vehicleRelease(
             stockHash("/system/framework/automotive.odex"), stockHash("/system/framework/automotive-service.odex"));
-        if (found == null) throw new IOException("This firmware's vehicle interface isn't supported yet. Capture and submit a log to help add compatibility.");
-        return vehicle = found;
+        if (found != null) { listed = true; return vehicle = found; }
+        readNames();
+        if (namedUsm == null || namedMode == null) throw new IOException(UNSUPPORTED);
+        return vehicle = new Firmware.Release("this firmware, by name", namedUsm, namedMode, "", "", "", "", "");
     }
+    /**
+     * The framework files, read once (they don't change while the unit runs) and let go: about 18 MB,
+     * which the long-running runtime shouldn't hold. Only the answers are kept.
+     */
+    private static synchronized void readNames() throws Exception {
+        if (verdicts != null) return;
+        Map<String, DexIndex> files = new HashMap<>();
+        for (String name : VehicleNames.FILES) {
+            File file = new File("/system/framework/" + name + ".odex");
+            if (file.isFile()) files.put(name, DexIndex.of(Files.read(file)));
+        }
+        VehicleNames.Source source = VehicleNames.of(files);
+        Map<String, VehicleNames.Verdict> out = new HashMap<>();
+        for (String feature : VehicleNames.FEATURES) out.put(feature, VehicleNames.check(source, feature));
+        namedUsm = VehicleNames.usm(source);
+        namedMode = VehicleNames.mode(source);
+        verdicts = out;
+    }
+    private static VehicleNames.Verdict verdict(String feature) throws Exception {
+        readNames();
+        return verdicts.get(feature);
+    }
+    /** A firmware Firmware.java lists, as captured. */
+    static boolean listed() throws Exception { vehicle(); return listed; }
     /** Climate Sync and Driver Only need dual-zone climate: the IONIQ 5's, which the EV6 and IONIQ 6 share (same DATC variant and options). */
-    public static void requireDualZone() throws Exception {
-        requireVehicle();
-        if (!Build.DEVICE.startsWith("wp_daudioplus_neev") && !Build.DEVICE.startsWith("wp_daudioplus_cvev")
-                && !Build.DEVICE.startsWith("wp_daudioplus_ceev"))
-            throw new IOException("This car's climate isn't supported yet. Capture and submit a log to help add compatibility.");
+    static boolean dualZone() {
+        return Build.DEVICE.startsWith("wp_daudioplus_neev") || Build.DEVICE.startsWith("wp_daudioplus_cvev")
+            || Build.DEVICE.startsWith("wp_daudioplus_ceev");
+    }
+    /** Every call of a feature (VehicleNames: "tiles", "units", "split", or a tweak) holds here. */
+    public static void requireFeature(String feature) throws Exception {
+        if (listed()) return;
+        VehicleNames.Verdict v = verdict(feature);
+        if (v.result != VehicleNames.Result.VERIFIED)
+            throw new IOException("This firmware's vehicle interface differs from what Tilepad knows (" + v.reason + "). Capture and submit a log to help add compatibility.");
+    }
+    /** A tweak that needs the driver's go-ahead first: the message says what couldn't be checked. */
+    public static final class NeedsGoAhead extends IOException {
+        NeedsGoAhead(String reason) { super(reason); }
+    }
+    /**
+     * Whether the tweak may run here. A listed firmware, or one whose calls all hold by name, runs
+     * it; what names can't confirm needs the driver's go-ahead, kept in the settings as allow.<id>
+     * for this firmware (fingerprint); anything that doesn't hold is refused.
+     */
+    public static void requireTweak(String id, Config c) throws Exception {
+        String unconfirmed = unconfirmed(id);
+        if (unconfirmed != null && !fingerprint(id).equals(c.get("allow." + id))) throw new NeedsGoAhead(unconfirmed);
+    }
+    /** Null when the tweak runs here as checked; what needs the go-ahead otherwise. Throws when it can't run. */
+    private static String unconfirmed(String id) throws Exception {
+        switch (id) {
+            case "projection":
+                requireVehicle();
+                if (!Firmware.projection(stockHash("/system/framework/framework.odex"), stockHash("/system/framework/framework2.odex"))) {
+                    VehicleNames.Verdict v = verdict(id);
+                    if (v.result != VehicleNames.Result.VERIFIED)
+                        throw new IOException("This firmware's projection interfaces differ from what Tilepad knows (" + v.reason + "). Capture and submit a log to help add compatibility.");
+                }
+                return null;
+            case "chargeaway":
+                requireFeature(id);
+                if (!pluginVehicle()) throw new IOException("This car can't be plugged in, so Charge-Away doesn't apply.");
+                return Firmware.evSettings(stockHash("/system/app/HKMC_TAppEV3.apk")) ? null
+                    : "This car's EV Settings app hasn't been checked with Tilepad. Charge-Away reads its saved off-peak choice, which may be stored differently here.";
+            case "sync": case "driveronly":
+                requireFeature(id);
+                return dualZone() ? null
+                    : "This car's climate controls haven't been checked with Tilepad. It sends the climate system the same requests as on the IONIQ 5, EV6 and IONIQ 6, which have dual-zone climate.";
+            default:
+                requireFeature(id);
+                return null;
+        }
+    }
+    /** The firmware a go-ahead was given for: its vehicle files, and for Charge-Away its EV Settings app. */
+    public static String fingerprint(String id) throws Exception {
+        String out = stockHash("/system/framework/automotive.odex").substring(0, 16) + ":" + stockHash("/system/framework/automotive-service.odex").substring(0, 16);
+        if (id.equals("chargeaway")) out += ":" + stockHash("/system/app/HKMC_TAppEV3.apk").substring(0, 16);
+        return out;
     }
     public static String property(String name) throws Exception {
         return (String) Class.forName("android.os.SystemProperties").getMethod("get", String.class).invoke(null, name);

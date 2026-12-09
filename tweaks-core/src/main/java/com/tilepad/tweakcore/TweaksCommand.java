@@ -54,7 +54,7 @@ public final class TweaksCommand {
                 // ISystemService.getGearPStatus (0x24, 1 = Park) and IBCMService.requestChargeLockDoor(false)
                 // (0x54) have the same codes on every archived image (docs/TWEAKS.md).
                 if (args.length == 2 && args[0].equals("chargeport") && args[1].equals("open")) {
-                    Platform.requireVehicle();
+                    Platform.requireFeature("tiles");
                     if (Platform.integer("com.hkmc.micom.system", "com.hkmc.micom.ISystemService", 0x24) != 1)
                         throw new IOException("The car isn't in Park. Shift into Park, then try again.");
                     Platform.command("com.hkmc.micom.bcm", "com.hkmc.bcm.IBCMService", 0x54, 0);
@@ -129,10 +129,9 @@ public final class TweaksCommand {
                     // With the right-hand pop-over disabled the nav handle opens nothing, so it is always hidden.
                     if (c.enabled("popover")) c.set("nav", "true");
                     c.validateHome();
-                    if (c.enabled("projection") && c.changedFrom(previous, "projection")) ProjectionController.requireSupported();
-                    if (c.enabled("chargeaway") && c.changedFrom(previous, "chargeaway")) ScheduledCharging.requireSupported();
-                    if (c.needsVehicleCheck(previous)) Platform.requireVehicle();
-                    if (c.needsDualZoneCheck(previous)) Platform.requireDualZone();
+                    // A tweak being turned on must run here: checked, or with the go-ahead in this same write.
+                    for (String id : Config.VEHICLE_IDS)
+                        if (c.enabled(id) && (c.changedFrom(previous, id) || id.equals("dst") && c.dstChanged(previous))) Platform.requireTweak(id, c);
                     if (c.enabled("dst") && c.dstChanged(previous)) DstRules.baseOffsetMinutes(Platform.property("persist.sys.timezone"));
                 } else throw new IllegalArgumentException("Usage: settings | summary | status | report | support | home | restore | reconcile | migrate | wireless install | chargeport open | self-update {ID FILE CHECK INNER}… | update-source add ID OWNER/REPO | update-source remove ID | update-owners NAME,… | uninstall ID | set/update/options KEY VALUE [KEY VALUE…]");
                 // Intent survives termination between a /system write and config commit.
@@ -227,22 +226,25 @@ public final class TweaksCommand {
         // The car's own °F/°C, which Tweaks shows its temperatures in (and adopts when it changes there).
         try { String car = Platform.carUnits(); if (car != null) out.setProperty("carUnits", car); } catch (Exception unknown) { }
         for (String key : new String[]{"region", "threshold", "driver", "wheel", "passenger", "driverLevel", "passengerLevel", "units", "ventLow", "ventMedium", "ventHigh", "ventUnits", "ventDriver", "ventPassenger", "homeLat", "homeLon"}) out.setProperty(key, c.get(key));
-        String vehicleError = null;
         List<LivePatchTweaks.Job> jobs = Platform.PACKAGES.jobs();
-        if (verify) try { Platform.requireVehicle(); } catch (Exception e) { vehicleError = e.getMessage(); }
+        // Whether the vehicle codes resolve here (listed, or by name), for the equipment reads below.
+        boolean vehicle = false;
+        if (verify) try { Platform.requireVehicle(); vehicle = true; } catch (Exception unsupported) { }
         for (String id : Config.IDS) {
             out.setProperty(id, Boolean.toString(c.enabled(id)));
             String reason = "";
             try {
                 if (verify) {
-                    if (id.equals("dst") || id.equals("heaters") || id.equals("ventilation") || id.equals("tracks") || id.equals("sync") || id.equals("driveronly")) {
-                        if (vehicleError != null) throw new IOException(vehicleError);
+                    // A tweak that needs the driver's go-ahead stays available: Tweaks asks before turning it on.
+                    if (Config.isVehicleTweak(id)) {
+                        try { Platform.requireTweak(id, c); }
+                        catch (Platform.NeedsGoAhead ask) {
+                            out.setProperty("unconfirmed." + id, ask.getMessage());
+                            out.setProperty("fingerprint." + id, Platform.fingerprint(id));
+                        }
                     }
-                    if (id.equals("sync") || id.equals("driveronly")) Platform.requireDualZone();
                     if (id.equals("dst")) DstRules.baseOffsetMinutes(Platform.property("persist.sys.timezone"));
-                    if (id.equals("projection")) ProjectionController.requireSupported();
-                    else if (id.equals("chargeaway")) ScheduledCharging.requireSupported();
-                    else if (id.equals("ota")) otaClient().check(c);
+                    if (id.equals("ota")) otaClient().check(c);
                     else if (id.equals("tracks") && LivePatchTweaks.loadedLayouts(Platform.exec("dumpsys", "input")).isEmpty())
                         throw new IOException("The car's steering-wheel key layout wasn't found. Capture and submit a log to help add compatibility.");
                 }
@@ -256,12 +258,12 @@ public final class TweaksCommand {
             if (!progress.isEmpty()) out.setProperty("status." + id, progress);
         }
         // fitted.<heater>: whether the car reports that heater; absent when it can't be read.
-        if (verify && vehicleError == null) for (String key : new String[]{"driver", "passenger", "wheel"}) {
+        if (vehicle) for (String key : new String[]{"driver", "passenger", "wheel"}) {
             Boolean fitted = TweaksRuntime.fitted(key);
             if (fitted != null) out.setProperty("fitted." + key, fitted.toString());
         }
         // ventilated.<seat>: whether the car reports that seat as ventilated; absent when it can't be read.
-        if (verify && vehicleError == null) for (String key : new String[]{"driver", "passenger"}) {
+        if (vehicle) for (String key : new String[]{"driver", "passenger"}) {
             Boolean ventilated = TweaksRuntime.ventilated(key);
             if (ventilated != null) out.setProperty("ventilated." + key, ventilated.toString());
         }

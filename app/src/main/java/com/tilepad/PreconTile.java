@@ -21,6 +21,22 @@ final class PreconTile extends StatusTile {
         headlineRight.setText(text);
     }
 
+    /** Firmware that needs the driver's one-time go-ahead: just the name and Configure, which opens it. */
+    void bindConfigure() {
+        spinner.setSpinning(false);
+        setIconOff(false);
+        caption.setText(PreconPresenter.CAPTION);
+        headline.setText("Configure");
+        headline.setTextColor(Ui.TEXT);
+        Ui.background(detail, null);
+        show(detail, "");
+        show(meta, "");
+        setRight("");
+        setEta("");
+        setPill(null, Ui.MUTED);
+        setContentDescription("Battery preconditioning, not set up yet. Tap to configure.");
+    }
+
     void bind(PreconditioningSnapshot s, BatteryStatus battery, long now, boolean fahrenheit) {
         // Like the other status tiles: the icon stays blue, and the large text is blue while something
         // is running (a request, or the car conditioning), white otherwise, red for an error.

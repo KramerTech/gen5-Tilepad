@@ -30,9 +30,7 @@ final class ProjectionController {
     }
     static void requireSupported() throws Exception {
         if (checked) return;
-        Platform.requireVehicle();
-        if (!Firmware.projection(Platform.stockHash("/system/framework/framework.odex"), Platform.stockHash("/system/framework/framework2.odex")))
-            throw new IOException("This firmware's projection interfaces aren't supported yet. Capture and submit a log to help add compatibility.");
+        Platform.requireTweak("projection", TweaksCommand.load());
         checked = true;
     }
     void configure(boolean next) {

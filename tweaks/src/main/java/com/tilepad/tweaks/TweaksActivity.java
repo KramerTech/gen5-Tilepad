@@ -1009,7 +1009,7 @@ public final class TweaksActivity extends Activity {
         row.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
             // Disabling the pop-over also hides the nav handle (the backend enforces the same).
             if (key.equals("popover") && next) save("set", "popover", "true", "nav", "true");
-            else save("set", key, Boolean.toString(next));
+            else switchTweak(key, next);
         } });
         parent.addView(row, new LinearLayout.LayoutParams(-1, -2)); divider(parent);
     }
@@ -1117,7 +1117,7 @@ public final class TweaksActivity extends Activity {
         LinearLayout head = new LinearLayout(this); head.setGravity(Gravity.CENTER_VERTICAL);
         boolean allowed = ready && !busy && (on || (!checking && unavailable(item.id).isEmpty()));
         head.addView(toggle(on, true, item.title, allowed, new View.OnClickListener() {
-            @Override public void onClick(View v) { save("set", item.id, Boolean.toString(!on)); }
+            @Override public void onClick(View v) { switchTweak(item.id, !on); }
         }), new LinearLayout.LayoutParams(dp(51), dp(29)));
         LinearLayout words = column(); words.setPadding(dp(12), 0, dp(12), 0);
         LinearLayout titleRow = new LinearLayout(this); titleRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -1418,7 +1418,8 @@ public final class TweaksActivity extends Activity {
                 main.post(new Runnable() { @Override public void run() {
                     if (isFinishing()) return;
                     if (found != null) for (String key : found.stringPropertyNames())
-                        if (key.startsWith("unavailable.") || key.startsWith("fitted.") || key.startsWith("ventilated.") || key.equals("report")) audit.setProperty(key, found.getProperty(key));
+                        if (key.startsWith("unavailable.") || key.startsWith("fitted.") || key.startsWith("ventilated.") || key.startsWith("unconfirmed.")
+                            || key.startsWith("fingerprint.") || key.equals("report")) audit.setProperty(key, found.getProperty(key));
                     checking = false; render();
                 } });
             }
@@ -1427,6 +1428,27 @@ public final class TweaksActivity extends Activity {
     private String unavailable(String id) {
         String reason = values.getProperty("unavailable." + id, "");
         return reason.isEmpty() ? audit.getProperty("unavailable." + id, "") : reason;
+    }
+    /**
+     * A tweak's switch. Turning on one that this car's software couldn't confirm everything for
+     * (the backend's unconfirmed.<id>: a firmware Tilepad doesn't list, whose calls check out but whose
+     * climate or EV Settings app hasn't been seen) asks once; Continue Anyway saves the go-ahead for
+     * this firmware with the switch, in one write.
+     */
+    private void switchTweak(final String id, boolean next) {
+        final String reason = audit.getProperty("unconfirmed." + id, ""), fingerprint = audit.getProperty("fingerprint." + id, "");
+        if (!next || reason.isEmpty() || fingerprint.isEmpty() || fingerprint.equals(values.getProperty("allow." + id))) { save("set", id, Boolean.toString(next)); return; }
+        String title = id;
+        for (TweakInfo t : entries) if (t.id.equals(id)) title = t.title;
+        dialog("Turn On " + title + "?", words(reason + "\n\nIt will most likely work. If anything doesn't look right, turn it off, then save a log in Support and report it on GitHub."))
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Continue Anyway", new android.content.DialogInterface.OnClickListener() {
+                @Override public void onClick(android.content.DialogInterface d, int which) {
+                    if (busy || !ready) return;
+                    edits.edit("allow." + id, fingerprint); edits.edit(id, "true"); error = null;
+                    main.removeCallbacks(saveFlush); flushEdits(); render();
+                }
+            }).show();
     }
     private void save(String... args) {
         if (busy || !ready) return;

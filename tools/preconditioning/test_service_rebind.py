@@ -38,12 +38,13 @@ public class Handler { static final List<Handler> all=new ArrayList<>(); final L
  public static void drain(){for(boolean ran=true;ran;){ran=false;for(Handler h:new ArrayList<>(all))
   for(Object[] e:new ArrayList<>(h.queue))if((Long)e[1]<=SystemClock.now&&h.queue.remove(e)){((Runnable)e[0]).run();ran=true;}}}
  public static void advance(long ms){for(long t=0;t<ms;t+=500){SystemClock.now+=500;drain();}} }''',
- 'android/content/SharedPreferences': '''public interface SharedPreferences { boolean getBoolean(String k,boolean d); Editor edit();
+ 'android/content/SharedPreferences': '''public interface SharedPreferences { boolean getBoolean(String k,boolean d); String getString(String k,String d); Editor edit();
  interface Editor { Editor putBoolean(String k,boolean v); boolean commit(); } }''',
  'android/content/Context': '''import java.util.*;
 public abstract class Context { public static final int MODE_PRIVATE=0; final Map<String,Boolean> prefs=new HashMap<>();
  public SharedPreferences getSharedPreferences(String n,int m){return new SharedPreferences(){
   public boolean getBoolean(String k,boolean d){return prefs.getOrDefault(k,d);}
+  public String getString(String k,String d){return d;}
   public Editor edit(){return new Editor(){public Editor putBoolean(String k,boolean v){prefs.put(k,v);return this;}public boolean commit(){return true;}};}};} }''',
  'android/content/Intent': '''public class Intent { String action; public Intent(){} public Intent(Context c,Class<?> k){}
  public Intent setAction(String a){action=a;return this;} public String getAction(){return action;} }''',
@@ -66,6 +67,7 @@ public abstract class Service extends Context { public static final int START_NO
  public final void stopForeground(boolean b){} }''',
  'com/tilepad/R': 'final class R { static final class drawable { static final int ic_notification=1; } }',
  'com/tilepad/MainActivity': 'public class MainActivity {}',
+ 'com/tilepad/PreconditioningGate': 'final class PreconditioningGate { static String consent; static void setConsent(String v){consent=v;} }',
  'com/tilepad/VehicleClientFactory': '''final class VehicleClientFactory { static FakeVehicle current;
  static VehiclePort create(){return current;} }''',
  'com/tilepad/FakeVehicle': '''final class FakeVehicle implements VehiclePort { int temperatureReads, starts, reads, ready=1; Integer minimum=15; boolean loseReady;

@@ -401,6 +401,34 @@ proxy:
 Firmware without matching vehicle, framework and EV Settings hashes is refused. No OEM binary or
 GPS data is shipped.
 
+## Firmware Tilepad doesn't list
+
+Since 2.2, a firmware with no `Release` in `Firmware.java` isn't refused outright. The root runtime
+(`Platform`) and the launcher (`Vehicle`) read the car's own framework files with `DexIndex` (the
+DEX inside each ODEX: a class's static constants, a method's signature) and check every OEM call a
+feature makes by name, as porter maps one build onto another (`VehicleNames`):
+
+- The seat, steering-wheel and unit calls (`IUSMService`) and the steering-wheel key calls
+  (`IModeManager`) are looked up by name, since V012 already renumbered them. On all 13 archived
+  images the lookup gives Firmware.java's tables exactly.
+- Every other call has had the same number on every archived image, so it must still have it under
+  its name: DATC, HSCAN (in `com.hkmc.ext.hcan.odex`), time, BCM, system, VR, HEV, GPM
+  (`framework2.odex`), DiPO (`framework.odex`) and the split screen.
+- Each method's signature must be the one Tilepad builds its Parcel for.
+
+All of a feature's calls holding is as good as a listed firmware, and nothing is said about it.
+Anything missing or different refuses that feature (a call could reach another method), with the
+reason. What names can't confirm needs the driver's go-ahead, asked when the tweak is turned on
+(Tweaks' Continue Anyway), kept as `allow.<id>` for that firmware (`Platform.fingerprint`):
+Climate Sync and Driver Only on a head unit that isn't a known dual-zone model, and Charge-Away with
+an EV Settings app Tilepad hasn't listed (it reads that app's saved off-peak choice). Projection
+needs only its names. Battery Preconditioning has the same scheme in the launcher
+(`PreconditioningGate`, docs/PRECONDITIONING-UPSTREAM.md).
+
+`tools/compat/vehicle_names.sh` runs the check over every archived image (all features hold on all
+13, and the seat and unit codes match the listed tables); `tools/compat/precon_check.sh` does the same
+for preconditioning.
+
 ## Compatibility and ownership
 
 Support is keyed to firmware files, not the car's name. One `/system` image serves several models

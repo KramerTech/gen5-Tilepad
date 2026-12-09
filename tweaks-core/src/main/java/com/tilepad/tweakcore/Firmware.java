@@ -63,6 +63,15 @@ public final class Firmware {
             this.wheelInf = wheelFitted + 1; this.wheelStep1 = wheelFitted + 2; this.wheelStep2 = wheelFitted + 3;
             this.wheelPress = driverHeat - 1;
         }
+        /** Each code as given: VehicleNames' lookup by name on firmware no Release lists. */
+        Usm(int driverHeat, int passengerHeat, int driverFitted, int passengerFitted, int wheelFitted, int driverState,
+            int passengerState, int wheelInf, int wheelStep1, int wheelStep2, int wheelPress, int unitGet, int unitSet) {
+            this.driverHeat = driverHeat; this.passengerHeat = passengerHeat;
+            this.driverFitted = driverFitted; this.passengerFitted = passengerFitted; this.wheelFitted = wheelFitted;
+            this.driverState = driverState; this.passengerState = passengerState;
+            this.wheelInf = wheelInf; this.wheelStep1 = wheelStep1; this.wheelStep2 = wheelStep2;
+            this.wheelPress = wheelPress; this.unitGet = unitGet; this.unitSet = unitSet;
+        }
     }
     /**
      * IModeManager transaction codes for a steering-wheel key's assigned action, which the star hold

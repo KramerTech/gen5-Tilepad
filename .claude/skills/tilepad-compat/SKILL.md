@@ -40,6 +40,15 @@ are OEM code: never commit them.
   means it already works without a new profile (build time only). Anything else is a new port, upstream first. For a car no
   profile covers, triage's `battery conditioning reported by the car` line comes first: −1 means the
   car never reported it (no hardware, so no port); Preconditioning starts only at 2.
+- Since 2.2 the tweaks and vehicle tiles work on unlisted firmware when every call they make holds
+  by name (`VehicleNames`, docs/TWEAKS.md "Firmware Tilepad doesn't list"). `sh
+  tools/compat/vehicle_names.sh <image dirs>` shows what a car on a new image gets. Adding a Release
+  is still worth it for an image someone has tried, and is needed for anything the line names.
+- Since 2.2, a car on firmware no profile names isn't refused outright: `PreconditioningGate` checks
+  its own framework files by name (`PreconditioningCheck`). `sh tools/compat/precon_check.sh <image
+  dirs>` (default: the whole cache) prints what such a car would get. VERIFIED works seamlessly;
+  UNCONFIRMED shows Configure and asks once; INCOMPATIBLE is refused. A profile is still worth adding
+  for a car that's been tried, but a new image that verifies needs nothing to work.
 - Don't comment on, label or close the GitHub issue unless the user asks.
 
 ## Adding a log

@@ -130,6 +130,31 @@ is byte-identical to NEEV23 US 260507's, and the car reports battery conditionin
 name is its own. So it's a supported device with no hash pair of its own, admitted by the NEEV23 US
 260507 code pair, with the IONIQ 5's two minutes and 21°C. It hasn't been tried on the car.
 
+## Firmware no profile names
+
+Tilepad's own, 2026-12-08. Every call preconditioning makes was the same on every archived image
+(V012 to V016, Hyundai and Kia: transaction numbers, and `corpus.py method` found the service code
+the same), so the exact-hash profiles mostly turned away cars running unchanged code. A firmware
+that matches no profile (`PreconditioningGate`) is now checked on the car by name, as porter maps
+one build onto another (`DexIndex` reads the DEX inside the two ODEX files; `PreconditioningCheck`
+decides):
+
+- Each transaction sent must have its number under its name: `IHEVService` `getHEVStatus` 3,
+  `setBattCondEvStation` 62, `setBattCondRouteDis` 65, `setBattCondRemainTime` 66; `IBCMService`
+  `getBattCondIndSta` 109; and `HEVService` and `BCMService` must implement them. If not, a call
+  could reach another of the car's methods: refused, with no override.
+- The status reads ask by `HEVManager$HEVFlag` number: 94 must be `EV_BATTERYCONDITIONING` and 44
+  `EV_RDY`; 115 is `BMS_BATTCONDFAILPOPUP` or absent (V012 and V014 have no 115). With those and a
+  head unit a profile names, it's verified and works exactly like a profiled car. Otherwise the
+  tile says Configure, and a one-time popup explains that the status reports are unconfirmed and
+  asks to enable it; the go-ahead is kept per firmware (the two ODEX code hashes), so an update asks
+  again.
+- The battery temperature reader's cluster calls (`IClusterService` 37, 38, 109 and the listener's
+  `onHandleBatteryInfoResp` 16) are checked apart: if they don't hold, only the temperature is left out.
+
+`tools/compat/precon_check.sh` runs the same check over every archived image: all 13 images and
+the IONIQ 5 reference capture verify.
+
 ## Service and UI boundaries
 
 All control ownership stays in Tilepad's existing `PreconditioningService`, its
