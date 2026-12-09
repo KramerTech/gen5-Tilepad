@@ -36,6 +36,10 @@ final class PreconditioningProfile {
     // NEEV US 260903 (US 2022 Ioniq 5 SEL AWD): the porting kit report of 2026-11-01 found
     // both framework files byte-identical to NEEV23 US 260903, so it reuses those hashes.
     static final String IONIQ5_NEEV_US_260903_SOFTWARE = "NEEV.USA.0000.V016.010.260903";
+    // NEEV US 251120 (US 2022 Ioniq 5 Limited AWD), from upstream's port #96 (0b0a57a): the porting kit
+    // report of 2026-11-15 found both framework files byte-identical to NEEV23 US 251120's, with every
+    // transaction Tilepad uses at its usual code. Tilepad's own compatibility log (issue 72) has the same pair.
+    static final String IONIQ5_NEEV_US_251120_SOFTWARE = "NEEV.USA.0000.V014.011.251120";
     // NEEV23 US 240822 (Tilepad's own, not upstream): a compatibility log of 2026-11-09 (issue 12)
     // showed automotive.odex and automotive-service.odex byte-identical to NEEV US 240822's, so it
     // reuses those hashes, as NEEV US 260507 reuses NEEV23 US's.
@@ -75,6 +79,13 @@ final class PreconditioningProfile {
     static final String EV6_241120_SOFTWARE = "CVEV.USA.0000.V013.010.241120";
     static final String EV6_241120_FRAMEWORK_SHA256 = "a56e6f3ae6918178cb2761169d123db4d973afc9f72598ae05b05f77f08e6761";
     static final String EV6_241120_SERVICE_SHA256 = "94ed2da330916f41e9b751731b4abb7564711a77ae18c565807a97a0711e8c32";
+    // EV6 US 260903 (US 2022 EV6 Wind and GT-Line), Tilepad's own, not upstream: Kia's V016 vehicle files
+    // (compatibility logs, issues 62, 63 and 71). Not yet tried in a car. Every call preconditioning makes
+    // has the same transaction code and the same service code as on every other archived image: HEV 3, 62,
+    // 65 and 66, BCM 109 and the cluster's 37, 38 and 109 (corpus.py stubs and method, 2026-12-08).
+    static final String EV6_260903_SOFTWARE = "CVEV.USA.0000.V016.010.260903";
+    static final String EV6_260903_FRAMEWORK_SHA256 = "bb996960b89e37ebe8cc206841c70e5f53aa8121e9ccb46c8c433c01fe727bbb";
+    static final String EV6_260903_SERVICE_SHA256 = "9b8bee4f7a8111c78d89c93186f2bcdf4e7175115a8895ce62251319b0cc6190";
     // CEEV US 260507 (US 2023 Ioniq 6 SEL): own firmware files, captured on 2026-10-29;
     // the five HEV/BCM transactions and the cluster contract match the other profiles.
     static final String IONIQ6_CEEV_US_DEVICE = "wp_daudioplus_ceev_us";
@@ -153,6 +164,9 @@ final class PreconditioningProfile {
             if (IONIQ5_NEEV_US_260903_SOFTWARE.equals(software)
                 && IONIQ5_NEEV23_US_260903_FRAMEWORK_SHA256.equals(frameworkHash)
                 && IONIQ5_NEEV23_US_260903_SERVICE_SHA256.equals(serviceHash)) return true;
+            if (IONIQ5_NEEV_US_251120_SOFTWARE.equals(software)
+                && IONIQ5_NEEV23_US_251120_FRAMEWORK_SHA256.equals(frameworkHash)
+                && IONIQ5_NEEV23_US_251120_SERVICE_SHA256.equals(serviceHash)) return true;
             return IONIQ5_NEEV_US_SOFTWARE.equals(software) && IONIQ5_NEEV23_US_FRAMEWORK_SHA256.equals(frameworkHash)
                 && IONIQ5_NEEV23_US_SERVICE_SHA256.equals(serviceHash);
         }
@@ -188,6 +202,9 @@ final class PreconditioningProfile {
         if (EV6_241120_SOFTWARE.equals(software)
             && EV6_241120_FRAMEWORK_SHA256.equals(frameworkHash)
             && EV6_241120_SERVICE_SHA256.equals(serviceHash)) return true;
+        if (EV6_260903_SOFTWARE.equals(software)
+            && EV6_260903_FRAMEWORK_SHA256.equals(frameworkHash)
+            && EV6_260903_SERVICE_SHA256.equals(serviceHash)) return true;
         return EV6_SOFTWARE.equals(software) && EV6_FRAMEWORK_SHA256.equals(frameworkHash)
             && EV6_SERVICE_SHA256.equals(serviceHash);
     }

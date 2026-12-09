@@ -69,10 +69,10 @@ scheduler-specific outside-temperature telemetry was added.
 | Head unit | Software suffixes |
 | --- | --- |
 | IONIQ 5 NEEV23 US | 240822*, 251120, 260206, 260507, 260903 |
-| IONIQ 5 NEEV US | 240822, 260507, 260903 |
+| IONIQ 5 NEEV US | 240822, 251120, 260507, 260903 |
 | IONIQ 5 NEEV CA | 260206†, 260903 |
 | IONIQ 5 NEEV KR | 260902 |
-| EV6 CVEV US | 241120, 251120, 260507 |
+| EV6 CVEV US | 241120, 251120, 260507, 260903 |
 | EV6 CVEV CA | 260206‡ |
 | EV6 CVEV KR | 260902 |
 | IONIQ 6 CEEV US | 260507, 260903§ |
@@ -150,6 +150,14 @@ Reviewed the 37 commits since the pin. Imported:
 - From `472ca956`, its error handling only: when a Start or maintenance command has failed, a read
   that fails afterwards (or an unrecognized indicator) reports that command's error instead of a
   generic "status unavailable"; maintenance is one helper (`maintainIfDue`).
+
+Later the same night: IONIQ 5 NEEV US 251120 from upstream's port #96 (`0b0a57a`): the 2022 US Ioniq 5
+on `NEEV.USA.0000.V014.011.251120`, reusing NEEV23 US 251120's hash pair (byte-identical files; issue
+72's compatibility log shows the same pair).
+
+And EV6 US 260903, Tilepad's own (issues 62, 63 and 71, not yet tried in a car): Kia's V016 vehicle
+files. Every call preconditioning makes has the same transaction code and the same service code as
+on every other archived image (HEV 3, 62, 65, 66; BCM 109; the cluster's 37, 38 and 109).
 
 Upstream's compatibility notes (`268119b7`) record two cars, NEEV US 240822 and 260903, on which
 Start stays unavailable: they report battery conditioning as not enabled and have no Battery
