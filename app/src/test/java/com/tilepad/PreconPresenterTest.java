@@ -35,6 +35,9 @@ public class PreconPresenterTest {
         assertTrue(PreconPresenter.running(snap(PreconditioningSnapshot.State.WAITING, true, false, true, 0)));
         assertTrue(PreconPresenter.running(snap(PreconditioningSnapshot.State.IDLE, false, false, false, 1)));
         assertFalse(PreconPresenter.running(snap(PreconditioningSnapshot.State.IDLE, false, true, false, 0)));
+        assertTrue(PreconPresenter.off(snap(PreconditioningSnapshot.State.IDLE, false, true, false, 0)));
+        assertFalse(PreconPresenter.off(snap(PreconditioningSnapshot.State.IDLE, false, false, false, 1)));
+        assertFalse(PreconPresenter.off(snap(PreconditioningSnapshot.State.WAITING, true, false, true, 0)));
         assertEquals("", PreconPresenter.detail(snap(PreconditioningSnapshot.State.IDLE, false, true, false, 0)));
         assertEquals("Controlled by the car", PreconPresenter.detail(snap(PreconditioningSnapshot.State.IDLE, false, false, false, 1)));
         assertEquals(PreconPresenter.Tone.READY, PreconPresenter.tone(snap(PreconditioningSnapshot.State.IDLE, false, true, false, 0)));

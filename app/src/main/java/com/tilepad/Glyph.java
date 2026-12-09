@@ -173,10 +173,10 @@ final class Glyph extends Drawable {
             oval.set(cx - r, cy - r, cx + r, cy + r);
             canvas.drawArc(oval, 225f, 90f, false, stroke);
         }
+        // Off is the whole symbol faded, like the other tiles' icons when off; no slash.
         fill.setColor(off ? dim : color);
         canvas.drawCircle(cx, cy, 1.4f, fill);
         stroke.setColor(color);
-        if (off) canvas.drawLine(3.5f, 3.5f, 20.5f, 20.5f, stroke);
     }
 
     private void reboot(Canvas canvas) {

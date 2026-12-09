@@ -16,6 +16,10 @@ abstract class StatusTile extends TileView {
     final Glyph glyph;
     final SpinnerView spinner;
     final TextView pill, caption, headline, detail, meta;
+    /** The glyph's view, faded while the tile's feature is off (setIconOff). */
+    private final android.widget.ImageView image;
+    /** The faded icon's opacity: the same fade as the Wi-Fi symbol's unlit arcs. */
+    private static final float OFF_ALPHA = 0.28f;
     /** Right ends of the headline and the bottom line; empty unless a tile sets them. */
     final TextView headlineRight, metaRight;
     private final View pillDot;
@@ -50,7 +54,7 @@ abstract class StatusTile extends TileView {
         icon.addView(spinner, new FrameLayout.LayoutParams(-1, -1));
         // The icon and its spinner are always blue: a tile's state shows in its pill and text, never the icon.
         glyph = new Glyph(kind, Ui.ACCENT, ui.dp(44));
-        android.widget.ImageView image = new android.widget.ImageView(ui.context);
+        image = new android.widget.ImageView(ui.context);
         image.setImageDrawable(glyph);
         image.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         icon.addView(image, new FrameLayout.LayoutParams(ui.dp(44), ui.dp(44), Gravity.CENTER));
@@ -142,6 +146,12 @@ abstract class StatusTile extends TileView {
      */
     private void remeasure() {
         content.forceLayout(); rows.forceLayout(); pillBox.forceLayout();
+    }
+
+    /** Off: the icon fades (still blue), as the Wi-Fi symbol does when Wi-Fi is off. */
+    void setIconOff(boolean off) {
+        float alpha = off ? OFF_ALPHA : 1f;
+        if (image.getAlpha() != alpha) image.setAlpha(alpha);
     }
 
     private void setPillCompact(boolean value) {
