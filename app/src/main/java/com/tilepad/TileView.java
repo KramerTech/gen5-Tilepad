@@ -31,7 +31,8 @@ class TileView extends FrameLayout {
         else Ui.background(this, ui.pressable(Ui.TILE, Ui.TILE_PRESSED, 26));
 
         rename = badge(Glyph.Kind.PENCIL, Ui.SURFACE, Gravity.TOP | Gravity.LEFT, "Rename");
-        remove = badge(Glyph.Kind.MINUS, Ui.RED, Gravity.TOP | Gravity.RIGHT, "Remove");
+        // A shortcut is removed; a system tile is hidden (Tweaks › System Tiles shows it again).
+        remove = badge(Glyph.Kind.MINUS, Ui.RED, Gravity.TOP | Gravity.RIGHT, spec.isCore() ? "Hide" : "Remove");
         rename.setOnClickListener(new OnClickListener() {
             @Override public void onClick(View v) { edits.onRename(TileView.this); }
         });
@@ -58,9 +59,8 @@ class TileView extends FrameLayout {
     }
 
     void setEditing(boolean editing) {
-        int visibility = editing && !spec.isCore() ? VISIBLE : GONE;
-        rename.setVisibility(visibility);
-        remove.setVisibility(visibility);
+        rename.setVisibility(editing && !spec.isCore() ? VISIBLE : GONE);
+        remove.setVisibility(editing && spec.removable() ? VISIBLE : GONE);
     }
 
     void setAvailable(boolean value) {
@@ -73,11 +73,14 @@ class TileView extends FrameLayout {
 
     /** Centered icon over a name: the layout for every tile that is not a status tile. */
     static TileView simple(Ui ui, TileSpec spec, EditListener edits, View icon, int iconDp, String label) {
+        return simple(ui, spec, edits, icon, iconDp, iconDp, label);
+    }
+    static TileView simple(Ui ui, TileSpec spec, EditListener edits, View icon, int iconWidthDp, int iconHeightDp, String label) {
         TileView tile = new TileView(ui, spec, edits);
         LinearLayout column = ui.column();
         column.setGravity(Gravity.CENTER);
         column.setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12));
-        column.addView(icon, new LinearLayout.LayoutParams(ui.dp(iconDp), ui.dp(iconDp)));
+        column.addView(icon, new LinearLayout.LayoutParams(ui.dp(iconWidthDp), ui.dp(iconHeightDp)));
         TextView name = ui.text(LabelWrap.wrap(label), 19, Ui.TEXT, true);
         name.setTag("label");
         // Always two lines tall, so icons line up whether a name wraps or not.
@@ -89,6 +92,13 @@ class TileView extends FrameLayout {
         column.addView(name, p);
         tile.setContent(column);
         tile.setContentDescription(label);
+        return tile;
+    }
+
+    /** Edit mode's Add shortcut square: an outline, a plus and the name, in the muted color. */
+    static TileView add(Ui ui) {
+        TileView tile = simple(ui, TileSpec.core(TileSpec.Kind.ADD), null, ui.glyph(Glyph.Kind.PLUS, Ui.MUTED, 56), 56, "Add shortcut");
+        ((TextView) tile.findViewWithTag("label")).setTextColor(Ui.MUTED);
         return tile;
     }
 

@@ -49,5 +49,20 @@ public final class HeaterPolicy {
         return 5 + level;
     }
     public static boolean cold(double c, int thresholdTenthsC) { return c * 10 <= thresholdTenthsC; }
+    /**
+     * The level a seat ("driver" or "passenger") heats at: the strongest one switched on whose threshold
+     * the temperature is at or below (High, then Medium, then Low), or 0 for none.
+     */
+    public static int level(Config c, String seat, double celsius) {
+        for (int level = 3; level >= 1; level--)
+            if (c.checked(seat + level) && cold(celsius, c.number(seat + level + "At"))) return level;
+        return 0;
+    }
+    public static boolean wheel(Config c, double celsius) { return c.checked("wheel") && cold(celsius, c.number("wheelAt")); }
+    /** Whether a seat has any level switched on, so its car start (or its passenger's buckle) is worth checking. */
+    public static boolean any(Config c, String seat) {
+        for (int level = 1; level <= 3; level++) if (c.checked(seat + level)) return true;
+        return false;
+    }
     private HeaterPolicy() { }
 }

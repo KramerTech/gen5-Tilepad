@@ -35,6 +35,8 @@ final class PreconditioningController {
         catch (Exception e) {
             reading = null;
             if (cancelExpiredRequest(now)) return;
+            // A command that failed says why, rather than the read that followed it (upstream 472ca956).
+            if (commandFailed) { state = PreconditioningSnapshot.State.ERROR; detail = commandError; return; }
             state = PreconditioningSnapshot.State.UNKNOWN;
             detail = "Vehicle status unavailable. " + message(e);
             return;
@@ -45,6 +47,7 @@ final class PreconditioningController {
         if (requested && !stopping && reading.indicator == 1) activeSeen = true;
         if (cancelExpiredRequest(now)) return;
         if (reading.indicator != 0 && reading.indicator != 1) {
+            if (commandFailed) { state = PreconditioningSnapshot.State.ERROR; detail = commandError; return; }
             state = PreconditioningSnapshot.State.UNKNOWN;
             detail = "The car has not supplied a recognized conditioning indicator.";
             return;
@@ -85,12 +88,7 @@ final class PreconditioningController {
                 state = PreconditioningSnapshot.State.WAITING;
                 detail = waitingDetail();
             }
-            // Refresh the OEM request metadata. Never resend the Start pulse.
-            long interval = vehicle.maintenanceIntervalMs();
-            if (interval > 0 && now >= nextMaintenance) {
-                try { vehicle.maintainManual(); nextMaintenance = now + interval; }
-                catch (Exception e) { fail("Manual request maintenance failed. ", e); }
-            }
+            maintainIfDue(now);
             return;
         }
         if (warmUntil > now && reading.indicator == 0 && reading.ready == 1
@@ -153,6 +151,14 @@ final class PreconditioningController {
             detail = waitingDetail();
             return true;
         } catch (Exception e) { fail("Start could not be confirmed. Stop remains available. ", e); return false; }
+    }
+    private void maintainIfDue(long now) {
+        // Refresh the OEM request metadata. Never resend the Start pulse.
+        long interval = vehicle.maintenanceIntervalMs();
+        if (interval > 0 && now >= nextMaintenance) {
+            try { vehicle.maintainManual(); nextMaintenance = now + interval; }
+            catch (Exception e) { fail("Manual request maintenance failed. ", e); }
+        }
     }
     private String waitingDetail() {
         return "The request was sent, but the car hasn't started conditioning. Vehicle conditions may prevent activation. "

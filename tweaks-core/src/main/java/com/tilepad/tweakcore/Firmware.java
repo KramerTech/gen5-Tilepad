@@ -7,7 +7,7 @@ package com.tilepad.tweakcore;
  * interfaces Tilepad calls are confirmed unchanged, or their differences are recorded here, as
  * V012's heater codes are (docs/TWEAKS.md). No I/O here.
  */
-final class Firmware {
+public final class Firmware {
     static final class Release {
         final String name, automotive, automotiveService, framework, framework2, evSettings;
         final Usm usm;
@@ -20,12 +20,48 @@ final class Firmware {
             this.framework = framework; this.framework2 = framework2; this.evSettings = evSettings;
         }
     }
-    /** IUSMService transaction codes for the heaters: the seat heat requests and the equipment getters. */
-    static final class Usm {
-        final int driverHeat, passengerHeat, driverFitted, passengerFitted, wheelFitted;
-        Usm(int driverHeat, int passengerHeat, int driverFitted, int passengerFitted, int wheelFitted) {
+    /**
+     * IUSMService transaction codes for the heaters: the seat heat requests, the equipment getters,
+     * and the state getters the launcher's seat tiles read (each seat's state, and the wheel's
+     * indicator choice and its two indicators).
+     */
+    public static final class Usm {
+        public final int driverHeat, passengerHeat, driverFitted, passengerFitted, wheelFitted;
+        public final int driverState, passengerState, wheelInf, wheelStep1, wheelStep2;
+        /**
+         * setSWRC_SteeringwheelWarmerSet, the warmer popup's wheel button: 1 while it's pressed, 0 when
+         * it's let go, and the car turns the heater on or off at each press. One before
+         * setFrontSeatHeatDrvStep on every image.
+         */
+        public final int wheelPress;
+        /**
+         * getTemperatureUnit and setTemperatureUnit: the car's own °C or °F (General Settings › Units), for
+         * the head unit, the climate and the instrument cluster alike. Set with CELSIUS or FAHRENHEIT, as
+         * General Settings' radio buttons send them; read back with {@link #units}.
+         */
+        public final int unitGet, unitSet;
+        public static final int CELSIUS = 1, FAHRENHEIT = 2;
+        /** ISystemService.getCANDBGeneration, the same on every archived image: how the unit reads back. */
+        public static final int CAN_DB_GENERATION = 0x22;
+        /**
+         * "F", "C" or null, from getTemperatureUnit as General Settings reads it: a car whose CAN database
+         * generation is above 0 reports 0 for °C and 1 for °F (an IONIQ 5 set to °F read 1); an older one
+         * reports what was set, 1 and 2.
+         */
+        public static String units(int read, int generation) {
+            int celsius = generation > 0 ? 0 : CELSIUS, fahrenheit = generation > 0 ? 1 : FAHRENHEIT;
+            return read == fahrenheit ? "F" : read == celsius ? "C" : null;
+        }
+        Usm(int driverHeat, int passengerHeat, int driverFitted, int passengerFitted, int wheelFitted, int unitGet, int unitSet) {
+            this.unitGet = unitGet; this.unitSet = unitSet;
             this.driverHeat = driverHeat; this.passengerHeat = passengerHeat;
             this.driverFitted = driverFitted; this.passengerFitted = passengerFitted; this.wheelFitted = wheelFitted;
+            // Next to the equipment getters on every image: FrontSeatHeat_DrvState and _AstState two
+            // after the options, SWRC_SteeringwheelHeatingSWInf, HeatIndStep1 and HeatIndStep2 after
+            // SWRC_SteeringwheelHeatingOpt.
+            this.driverState = driverFitted + 2; this.passengerState = passengerFitted + 2;
+            this.wheelInf = wheelFitted + 1; this.wheelStep1 = wheelFitted + 2; this.wheelStep2 = wheelFitted + 3;
+            this.wheelPress = driverHeat - 1;
         }
     }
     /**
@@ -44,7 +80,9 @@ final class Firmware {
     // setFrontSeatHeatDrvStep, setFrontSeatHeatAstStep, getFrontSeatHeat_DrvOption,
     // getFrontSeatHeat_AstOption, getSWRC_SteeringwheelHeatingOpt. V015 added a method before
     // each, so V012's and V014's codes are lower; the methods themselves are the same.
-    private static final Usm USM_V015 = new Usm(0xd5, 0xd6, 0x245, 0x246, 0x241), USM_V012 = new Usm(0xd4, 0xd5, 0x243, 0x244, 0x23f);
+    // getTemperatureUnit is 0x1eb (V012 and V014 0x1ea); setTemperatureUnit is 0x91 on every image.
+    private static final Usm USM_V015 = new Usm(0xd5, 0xd6, 0x245, 0x246, 0x241, 0x1eb, 0x91),
+        USM_V012 = new Usm(0xd4, 0xd5, 0x243, 0x244, 0x23f, 0x1ea, 0x91);
     static final Release[] SUPPORTED = {
         new Release("Hyundai USA V015.012.260507", USM_V015,
             "dd72e04bce0a2b4bda1506308ac21f91002c1436553b8156c345cc4313661338",
@@ -142,6 +180,13 @@ final class Firmware {
         return null;
     }
     static boolean vehicle(String automotive, String automotiveService) { return vehicleRelease(automotive, automotiveService) != null; }
+    /** The same check for the launcher: vehicle files of a release Tilepad has inspected. */
+    public static boolean knownVehicle(String automotive, String automotiveService) { return vehicle(automotive, automotiveService); }
+    /** That release's heater codes, for the launcher's seat tiles; null for vehicle files Tilepad hasn't inspected. */
+    public static Usm usm(String automotive, String automotiveService) {
+        Release r = vehicleRelease(automotive, automotiveService);
+        return r == null ? null : r.usm;
+    }
     /** The projection interfaces (framework.odex and framework2.odex) of a supported release. */
     static boolean projection(String framework, String framework2) {
         for (Release r : SUPPORTED) if (r.framework.equals(framework) && r.framework2.equals(framework2)) return true;

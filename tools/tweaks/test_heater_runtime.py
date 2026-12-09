@@ -94,6 +94,12 @@ public class Platform {
   commands.add(new int[]{tx, vals[0]});
  }
  public static void status(String id, String msg) { statuses.put(id, msg); }
+ /** What each tweak started this drive: "<id>.<key>" to its values; a null key starts a new drive's record. */
+ public static final Map<String, String> started = new LinkedHashMap<>();
+ public static void started(String id, String key, String value) {
+  if (key == null) started.keySet().removeIf(k -> k.startsWith(id + "."));
+  else started.put(id + "." + key, value);
+ }
 }""",
 }
 
@@ -141,18 +147,23 @@ public class HeaterRuntimeTest {
   check(commands().equals("driver=7 wheel=1") && heatWait.isFile(), "1: heaters alone heat the driver seat and wheel, then wait for the passenger");
   ClimateController.buckled = true; h.advance(1000);
   check(commands().equals("driver=7 wheel=1 passenger=8") && !heatWait.exists(), "1: the passenger seat heats once buckled");
-  check(status("heaters").equals("Driver seat: request accepted. Steering wheel: request accepted. Passenger seat (front passenger buckled up): request accepted."), "1: heaters status");
+  check(status("heaters").equals("Driver seat (2 Medium): request accepted. Steering wheel: request accepted. Passenger seat (3 High, front passenger buckled up): request accepted."), "1: heaters status");
   check(!Platform.statuses.containsKey("ventilation") && !ventWait.exists(), "1: ventilation off says and does nothing");
+  // What each started, for Tweaks' cards: level, the temperature it read (tenths C) and the threshold it met.
+  check("2 50 100".equals(Platform.started.get("heaters.driver")) && "50 100".equals(Platform.started.get("heaters.wheel"))
+    && "3 50 100".equals(Platform.started.get("heaters.passenger")), "1: started records " + Platform.started);
 
   // 2. Automatic Heaters alone, warm: skipped as before; a warm start ventilates nothing while Automatic Ventilation is off.
   boot(33.0); config("heaters", "true", "passenger", "true"); start();
-  check(Platform.commands.isEmpty() && status("heaters").equals("Skipped this drive: the outdoor temperature is at or above your threshold."), "2: heaters alone skip a warm start");
+  check(Platform.commands.isEmpty() && status("heaters").equals("Skipped this drive: the outdoor temperature is above every threshold switched on.") && !heatWait.exists(), "2: heaters alone skip a warm start");
+  check(Platform.started.isEmpty(), "2: a new car start clears the last one's records");
   check(!Platform.statuses.containsKey("ventilation"), "2: ventilation off says nothing");
 
   // 3. Automatic Ventilation alone (Heaters off), 30.0 C: 2 Medium for the driver seat, its default selection; no wheel, no heaters status.
   boot(30.0); config("ventilation", "true"); start();
   check(commands().equals("driver=4"), "3: ventilation alone ventilates the driver seat at Medium");
-  check(status("ventilation").equals("Driver seat (2 Medium): request accepted. "), "3: ventilation status");
+  check(status("ventilation").equals("Driver seat (2 Medium): request accepted."), "3: ventilation status");
+  check("2 300 300".equals(Platform.started.get("ventilation.driver")), "3: started record " + Platform.started);
   check(!Platform.statuses.containsKey("heaters") && !ventWait.exists(), "3: heaters off says nothing");
 
   // 4. Its own seats: Automatic Heaters' seat choices don't select seats here, and the other way round.
@@ -161,27 +172,27 @@ public class HeaterRuntimeTest {
 
   // 5. Below every threshold: nothing.
   boot(26.9); config("ventilation", "true", "ventPassenger", "true"); start();
-  check(Platform.commands.isEmpty() && status("ventilation").equals("Skipped this drive: the outdoor temperature is below your thresholds."), "5: below the Low threshold");
+  check(Platform.commands.isEmpty() && status("ventilation").equals("Skipped this drive: the outdoor temperature is below every threshold switched on."), "5: below the Low threshold");
 
   // 6. A driver seat that is ventilated and a passenger seat that is only heated: the passenger seat is skipped and says why.
   boot(27.0); Platform.astOpt = 2; config("ventilation", "true", "ventPassenger", "true"); start();
   check(commands().equals("driver=3"), "6: only the ventilated seat");
-  check(status("ventilation").equals("Driver seat (1 Low): request accepted. Passenger seat: skipped (it isn't ventilated on this car). "), "6: unventilated passenger seat reported");
+  check(status("ventilation").equals("Driver seat (1 Low): request accepted. Passenger seat: skipped (it isn't ventilated on this car)."), "6: unventilated passenger seat reported");
   // Neither seat ventilated, and a seat the car doesn't report.
   boot(35.0); Platform.drvOpt = 2; Platform.astOpt = -1; config("ventilation", "true", "ventPassenger", "true"); start();
   check(Platform.commands.isEmpty(), "6: no ventilated seat, no request");
-  check(status("ventilation").equals("Driver seat: skipped (it isn't ventilated on this car). Passenger seat: skipped (the car didn't say whether it's ventilated). "), "6: both seats reported");
+  check(status("ventilation").equals("Driver seat: skipped (it isn't ventilated on this car). Passenger seat: skipped (the car didn't say whether it's ventilated)."), "6: both seats reported");
 
-  // 7. The passenger seat waits for the seat belt, across a restart of the service, and takes the level picked at the start.
+  // 7. The passenger seat waits for the seat belt, across a restart of the service, and takes the level the temperature calls for when they buckle up.
   boot(32.5); config("ventilation", "true", "ventPassenger", "true"); start();
   check(commands().equals("driver=5") && ventWait.isFile(), "7: driver at High, passenger waiting");
   check(status("ventilation").equals("Driver seat (3 High): request accepted. Passenger seat: waiting for the front passenger to buckle up."), "7: waiting status");
   h.advance(60000); check(commands().equals("driver=5"), "7: still waiting a minute later");
-  h.reset(); newRuntime(); h.drain(); Platform.tempC = 20.0;
+  h.reset(); newRuntime(); h.drain(); Platform.tempC = 30.0;
   check(commands().equals("driver=5"), "7: a service restart requests nothing again");
   ClimateController.buckled = true; h.advance(1000);
-  check(commands().equals("driver=5 passenger=5") && !ventWait.exists(), "7: passenger ventilated at High after the restart, once buckled");
-  check(status("ventilation").equals("Driver seat (3 High): request accepted. Passenger seat (3 High, front passenger buckled up): request accepted."), "7: final status");
+  check(commands().equals("driver=5 passenger=4") && !ventWait.exists(), "7: passenger ventilated after the restart, once buckled, at the level 30.0 C calls for");
+  check(status("ventilation").equals("Driver seat (3 High): request accepted. Passenger seat (2 Medium, front passenger buckled up): request accepted."), "7: final status");
   h.advance(10000); check(Platform.commands.size() == 2, "7: requested once");
 
   // 8. Nobody buckles up before the car is turned off: the passenger seat stays off.
@@ -198,13 +209,13 @@ public class HeaterRuntimeTest {
   boot(5.0); config("heaters", "true", "passenger", "true", "driverLevel", "2", "ventilation", "true", "ventPassenger", "true"); start();
   ClimateController.buckled = true; h.advance(1000);
   check(commands().equals("driver=7 wheel=1 passenger=8"), "9: heaters unchanged with ventilation on");
-  check(status("heaters").equals("Driver seat: request accepted. Steering wheel: request accepted. Passenger seat (front passenger buckled up): request accepted."), "9: heaters status unchanged");
+  check(status("heaters").equals("Driver seat (2 Medium): request accepted. Steering wheel: request accepted. Passenger seat (3 High, front passenger buckled up): request accepted."), "9: heaters status unchanged");
   check(status("ventilation").startsWith("Skipped this drive: it's cold enough for Automatic Heaters") && !ventWait.exists(), "9: ventilation stands back");
 
   // 10. Both on, warm: Automatic Heaters skips as it does alone (2.), and the seats are ventilated.
   boot(33.0); config("heaters", "true", "passenger", "true", "ventilation", "true", "ventPassenger", "true"); ClimateController.buckled = true; start(); h.advance(1000);
   check(commands().equals("driver=5 passenger=5"), "10: ventilation with heaters on");
-  check(status("heaters").equals("Skipped this drive: the outdoor temperature is at or above your threshold.") && !heatWait.exists(), "10: heaters skip");
+  check(status("heaters").equals("Skipped this drive: the outdoor temperature is above every threshold switched on.") && !heatWait.exists(), "10: heaters skip");
   // Both on, mild: neither.
   boot(20.0); config("heaters", "true", "ventilation", "true"); start();
   check(Platform.commands.isEmpty() && status("heaters").startsWith("Skipped this drive") && status("ventilation").startsWith("Skipped this drive"), "10: mild start");
@@ -223,7 +234,7 @@ public class HeaterRuntimeTest {
   // The heaters' first reading isn't valid yet: ventilation waits for their decision instead of reading ahead of them.
   boot(27.5); Platform.later.add(Double.NaN); Platform.later.add(28.5); config("heaters", "true", "threshold", "280", "ventilation", "true"); start(); h.advance(3000);
   check(Platform.commands.isEmpty() && Platform.reads == 3, "11: ventilation doesn't read ahead of the heaters");
-  check(status("heaters").startsWith("Skipped this drive: the outdoor temperature is at or above") && status("ventilation").startsWith("Skipped this drive: it's cold enough"), "11: each says why");
+  check(status("heaters").startsWith("Skipped this drive: the outdoor temperature is above") && status("ventilation").startsWith("Skipped this drive: it's cold enough"), "11: each says why");
   // With the same overlap and Automatic Heaters off, its threshold doesn't hold ventilation back.
   boot(27.5); config("threshold", "280", "ventilation", "true"); start();
   check(commands().equals("driver=3"), "11: heaters off, its threshold is ignored");
@@ -241,6 +252,27 @@ public class HeaterRuntimeTest {
   Platform.ignition = false; h.advance(2000); Platform.ignition = true; h.advance(2000); h.advance(3000);
   check(commands().equals("driver=5"), "12: the next car start ventilates");
 
+  // 14. Per-level thresholds: the passenger seat's level comes from the temperature read again when they buckle up.
+  String[] levels = {"heaters", "true", "wheel", "false", "driver1", "false", "driver2", "false", "driver3", "false",
+    "passenger1", "true", "passenger2", "true", "passenger3", "true", "passenger1At", "128", "passenger2At", "100", "passenger3At", "72"};
+  boot(5.0); config(levels); start();
+  check(Platform.commands.isEmpty() && heatWait.isFile(), "14: cold enough at the start, so the passenger seat waits");
+  // Tweaks shows "No Passenger" on the level the start's reading met (High at 5.0 C) until someone buckles up.
+  check("3 50 72".equals(Platform.started.get("heaters.passengerWaiting")), "14: waiting record " + Platform.started);
+  Platform.tempC = 11.0; ClimateController.buckled = true; h.advance(1000);
+  check("buckled".equals(Platform.started.get("heaters.passengerWaiting")), "14: buckled clears the waiting record");
+  check(commands().equals("passenger=6") && "1 110 128".equals(Platform.started.get("heaters.passenger")), "14: warmer at the buckle, so Low");
+  check(status("heaters").equals("Passenger seat (1 Low, front passenger buckled up): request accepted."), "14: status");
+  // Warmer than every threshold by then: not heated.
+  boot(5.0); config(levels); start(); Platform.tempC = 13.0; ClimateController.buckled = true; h.advance(1000);
+  check(Platform.commands.isEmpty() && status("heaters").endsWith("it was warmer than every threshold switched on).") && !heatWait.exists(), "14: warm by the buckle");
+  // No valid reading at the buckle: the car start's decides.
+  boot(5.0); config(levels); start(); Platform.valid = false; ClimateController.buckled = true; h.advance(1000);
+  check(commands().equals("passenger=8"), "14: the car start's reading when none can be read at the buckle");
+  // Too warm at the car start for every passenger level: no wait at all.
+  boot(14.0); config(levels); start();
+  check(!heatWait.exists() && status("heaters").equals("Skipped this drive: the outdoor temperature is above every threshold switched on."), "14: no wait on a warm start");
+
   // 13. No valid outside temperature within two minutes: nothing changes that drive. One arriving late in the wait still counts.
   boot(33.0); Platform.valid = false; config("ventilation", "true"); start();
   check(status("ventilation").equals("The car was turned on. Waiting up to two minutes for a valid outdoor temperature."), "13: waiting");
@@ -257,7 +289,7 @@ public class HeaterRuntimeTest {
   // With both on, ventilation lets the heaters read first and then makes its own reading.
   boot(33.0); Platform.valid = false; config("heaters", "true", "ventilation", "true"); start(); h.advance(9000);
   Platform.valid = true; h.advance(3000);
-  check(commands().equals("driver=5") && status("heaters").startsWith("Skipped this drive: the outdoor temperature is at or above"), "13: both waited, then ventilation ran");
+  check(commands().equals("driver=5") && status("heaters").startsWith("Skipped this drive: the outdoor temperature is above"), "13: both waited, then ventilation ran");
   System.out.println("13 heater and ventilation runtime scenarios passed (mapped fixtures; no real vehicle writes)");
  }
 }

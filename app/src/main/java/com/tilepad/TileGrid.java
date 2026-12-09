@@ -14,28 +14,51 @@ import android.view.ViewParent;
 import android.widget.HorizontalScrollView;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
- * Square tiles on horizontal pages sized to the visible area, inside a paging {@link Scroll}.
- * Page one starts with the fixed core block; more user tiles than fit there continue on later
- * pages, with dots at the bottom. Long-press a tile to enter edit mode and drag it; in edit mode
- * any movable tile drags right away. Tapping empty space, or {@link #setEditing(false)}, leaves
- * edit mode.
+ * Square tiles on horizontal pages sized to the visible area, inside a paging {@link Scroll}. Each
+ * tile is in its own slot (SlotGridMath), any square with gaps allowed; tiles without one are placed
+ * by {@link TileSlots}. Dots at the bottom when there's more than one page. Long-press a tile to enter
+ * edit mode and drag it; in edit mode any tile drags right away, onto an empty square or swapping with
+ * the tile there, every empty square holds an Add shortcut square, and there's always one more page,
+ * all Add shortcut squares, to drag onto. A page left empty is dropped at once. Tapping the space
+ * between squares, or {@link #setEditing(false)}, leaves edit mode.
  */
 final class TileGrid extends ViewGroup {
     interface Listener {
         void onEditingChanged(boolean editing);
-        void onOrderChanged(List<TileView> order);
+        /** Tiles placed or moved: each tile's slot, by spec id. */
+        void onSlotsChanged(Map<String, Integer> slots);
+        /** An Add shortcut square was tapped: the new shortcut goes in this slot. */
+        void onAdd(int slot);
     }
 
+    /** How long a dragged tile is held at an edge before the page turns, and before each turn after that. */
+    private static final long TURN_DELAY = 500, TURN_AGAIN = 1000;
+
+    /** The shown tiles, in slot order (the TUNE knob's order). */
     private final List<TileView> order = new ArrayList<>();
+    private final Map<TileView, Integer> slots = new HashMap<>();
+    /** Edit mode's Add shortcut squares, one in each empty square; not tiles, so not in {@link #order}. */
+    private final List<TileView> adds = new ArrayList<>();
+    private final Map<TileView, Integer> addSlots = new HashMap<>();
+    private final Ui ui;
     private final int gap, minTile, maxTile, slop, edge;
     private Listener listener;
-    private PagedGridMath math;
-    private int fixedCount;
-    private final Paint separator = new Paint();
+    private SlotGridMath math;
+    /** Where the dragged tile started and the slot it's over now. */
+    private int dragFrom = -1, dragTo = -1;
     private int viewportWidth, viewportHeight, stride, knobIndex = -1;
+    /** The edge a dragged tile is held at: -1 left, 1 right, 0 neither. */
+    private int turning;
     /** Height kept free under the tiles for the page dots, when there is more than one page. */
     final int dotsBand;
     private boolean editing, backgroundDown;
@@ -45,6 +68,7 @@ final class TileGrid extends ViewGroup {
 
     TileGrid(Context context, Ui ui) {
         super(context);
+        this.ui = ui;
         gap = ui.dp(16);
         minTile = ui.dp(150);
         maxTile = ui.dp(240);
@@ -53,28 +77,56 @@ final class TileGrid extends ViewGroup {
         slop = ViewConfiguration.get(context).getScaledTouchSlop();
         setClipChildren(false);
         setChildrenDrawingOrderEnabled(true);
-        setWillNotDraw(false);
-        separator.setColor(Ui.LINE);
-        separator.setStrokeWidth(ui.dp(1));
     }
 
     void setListener(Listener value) { listener = value; }
 
     void setTiles(List<TileView> tiles) {
         removeAllViews();
-        order.clear();
-        // Keep the fixed block predictable while preserving the relative order
-        // of every other saved tile and shortcut.
-        for (TileSpec.Kind kind : TileSpec.FIXED)
-            for (TileView tile : tiles) if (tile.spec.kind == kind) order.add(tile);
-        fixedCount = order.size();
-        for (TileView tile : tiles) if (!tile.spec.isFixed()) order.add(tile);
+        order.clear(); slots.clear();
+        adds.clear(); addSlots.clear();
+        order.addAll(tiles);
         for (TileView tile : order) {
             addView(tile);
             tile.setEditing(editing);
         }
+        // Placed once the columns are known (onMeasure).
+        math = null;
         if (knobIndex >= order.size()) knobIndex = order.size() - 1;
         applyKnob();
+        requestLayout();
+    }
+
+    /** Gives every tile a slot (TileSlots) for these columns, sorts them by it, and saves any that changed. */
+    private void placeTiles() {
+        List<TileSpec> specs = new ArrayList<>();
+        for (TileView tile : order) specs.add(tile.spec.withSlot(slots.containsKey(tile) ? slots.get(tile) : tile.spec.slot));
+        Map<String, Integer> placed = TileSlots.place(specs, math.cols, math.rows);
+        boolean changed = false;
+        for (TileView tile : order) {
+            int slot = placed.get(tile.spec.id);
+            changed |= slot != tile.spec.slot;
+            slots.put(tile, slot);
+        }
+        sortBySlot();
+        if (changed && listener != null) {
+            final Map<String, Integer> saved = slotMap();
+            post(new Runnable() { @Override public void run() { if (listener != null) listener.onSlotsChanged(saved); } });
+        }
+    }
+
+    private void sortBySlot() {
+        TileView knobbed = knobIndex >= 0 && knobIndex < order.size() ? order.get(knobIndex) : null;
+        Collections.sort(order, new Comparator<TileView>() {
+            @Override public int compare(TileView a, TileView b) { return slots.get(a) - slots.get(b); }
+        });
+        if (knobbed != null) knobIndex = order.indexOf(knobbed);
+    }
+
+    private Map<String, Integer> slotMap() {
+        Map<String, Integer> out = new LinkedHashMap<>();
+        for (TileView tile : order) out.put(tile.spec.id, slots.get(tile));
+        return out;
     }
 
     List<TileView> tiles() { return order; }
@@ -94,13 +146,14 @@ final class TileGrid extends ViewGroup {
         editing = value;
         for (TileView tile : order) tile.setEditing(value);
         if (value) startWobble(); else stopWobble();
+        // Edit mode adds a page to drag onto and the Add shortcut squares; leaving it drops them.
+        requestLayout();
         if (listener != null) listener.onEditingChanged(value);
     }
 
     /** Long-press entry point: enter edit mode and pick the tile up under the finger. */
     void beginDrag(TileView tile) {
         setEditing(true);
-        if (tile.spec.isFixed()) return;
         if (dragging == null) startDrag(tile);
     }
 
@@ -109,32 +162,79 @@ final class TileGrid extends ViewGroup {
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
         int width = viewportWidth > 0 ? viewportWidth : MeasureSpec.getSize(widthSpec);
         int height = viewportHeight > 0 ? viewportHeight : MeasureSpec.getSize(heightSpec);
-        math = PagedGridMath.compute(width, height, gap, minTile, maxTile, fixedCount, stride);
-        if (math.pages(order.size()) > 1) math = PagedGridMath.compute(width, height - dotsBand, gap, minTile, maxTile, fixedCount, stride);
+        SlotGridMath full = SlotGridMath.compute(width, height, gap, minTile, maxTile, stride);
+        boolean placed = math != null && math.cols == full.cols && math.rows == full.rows;
+        math = full;
+        if (!placed) placeTiles();
+        // Room for the page dots, with the same rows and columns so no tile changes slot.
+        if (pages() > 1) math = full.within(height - dotsBand);
+        syncAdds();
         int exact = MeasureSpec.makeMeasureSpec(math.tile, MeasureSpec.EXACTLY);
         for (int i = 0; i < getChildCount(); i++) getChildAt(i).measure(exact, exact);
-        setMeasuredDimension(math.contentWidth(order.size()), height);
+        setMeasuredDimension(math.contentWidth(pages()), height);
     }
 
-    int pages() { return math == null ? 1 : math.pages(order.size()); }
+    /** Pages up to the last tile's, and one more while editing to drag onto. */
+    int pages() {
+        if (math == null) return 1;
+        int last = 0;
+        for (TileView tile : order) if (slots.containsKey(tile)) last = Math.max(last, math.page(slots.get(tile)));
+        return last + 1 + (editing ? 1 : 0);
+    }
     /** Scroll distance between pages: the page plus the host's side padding. */
     int pageStride() { return math == null ? 0 : math.stride; }
-    int pageOf(int index) { return math == null ? 0 : math.page(index); }
-
-    @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
-        for (int i = 0; i < order.size(); i++) place(order.get(i), i);
+    int pageOf(int index) {
+        if (math == null || index < 0 || index >= order.size() || !slots.containsKey(order.get(index))) return 0;
+        return math.page(slots.get(order.get(index)));
     }
 
-    private void place(View view, int index) {
-        int left = math.left(index), top = math.top(index);
+    @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+        if (math == null) return;
+        for (TileView tile : order) place(tile, preview(tile));
+        layoutAdds();
+    }
+
+    /** As many Add shortcut squares as there are empty squares on the pages shown, in edit mode only. */
+    private void syncAdds() {
+        int wanted = editing ? Math.max(0, pages() * math.capacity() - order.size()) : 0;
+        while (adds.size() > wanted) removeViewInLayout(adds.remove(adds.size() - 1));
+        while (adds.size() < wanted) {
+            final TileView add = TileView.add(ui);
+            add.setOnClickListener(new OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (listener != null && dragging == null && addSlots.containsKey(add)) listener.onAdd(addSlots.get(add));
+                }
+            });
+            adds.add(add);
+            // Beneath the tiles, so a dragged tile passes over them.
+            addViewInLayout(add, 0, generateDefaultLayoutParams(), true);
+        }
+    }
+
+    /** Each Add shortcut square into an empty square, as the tiles show now (a dragged tile holds the one it's over). */
+    private void layoutAdds() {
+        if (adds.isEmpty() || math == null) return;
+        Set<Integer> shown = new HashSet<>();
+        for (TileView tile : order) shown.add(tile == dragging ? dragTo : preview(tile));
+        int next = 0, end = pages() * math.capacity();
+        for (int slot = 0; slot < end && next < adds.size(); slot++) {
+            if (shown.contains(slot)) continue;
+            TileView add = adds.get(next++);
+            addSlots.put(add, slot);
+            place(add, slot);
+        }
+    }
+
+    private void place(View view, int slot) {
+        int left = math.left(slot), top = math.top(slot);
         view.layout(left, top, left + math.tile, top + math.tile);
     }
 
-    @Override protected void onDraw(Canvas canvas) {
-        super.onDraw(canvas);
-        // The divider belongs to page one, beside the fixed block.
-        if (math != null && math.grouped && order.size() > fixedCount)
-            canvas.drawLine(math.dividerX(), gap / 2f, math.dividerX(), math.contentHeight() - gap / 2f, separator);
+    /** A tile's slot as it shows now: during a drag, the tile in the target square shows in the dragged one's. */
+    private int preview(TileView tile) {
+        int slot = slots.containsKey(tile) ? slots.get(tile) : 0;
+        if (dragging != null && tile != dragging && slot == dragTo && dragTo != dragFrom) return dragFrom;
+        return slot;
     }
 
     @Override protected int getChildDrawingOrder(int count, int i) {
@@ -163,7 +263,6 @@ final class TileGrid extends ViewGroup {
             case MotionEvent.ACTION_DOWN:
                 downX = touchX; downY = touchY;
                 pressedInEdit = tileAt(touchX, touchY);
-                if (pressedInEdit != null && pressedInEdit.spec.isFixed()) pressedInEdit = null;
                 // In edit mode a touch on a tile is a drag, not a scroll.
                 if (pressedInEdit != null) disallowParentIntercept();
                 break;
@@ -230,6 +329,7 @@ final class TileGrid extends ViewGroup {
     private void startDrag(TileView tile) {
         dragging = tile;
         pressedInEdit = null;
+        dragFrom = dragTo = slots.containsKey(tile) ? slots.get(tile) : 0;
         tile.setPressed(false);
         tile.setRotation(0);
         grabX = touchX - (tile.getLeft() + tile.getTranslationX());
@@ -243,63 +343,93 @@ final class TileGrid extends ViewGroup {
     private void updateDrag() {
         if (dragging == null || math == null) return;
         float centerX = touchX - grabX + math.tile / 2f, centerY = touchY - grabY + math.tile / 2f;
-        int from = order.indexOf(dragging);
-        int to = math.indexAt(centerX, centerY, order.size());
-        if (to >= 0 && to != from) {
-            float[] oldX = new float[order.size()], oldY = new float[order.size()];
-            List<TileView> before = new ArrayList<>(order);
-            for (int i = 0; i < before.size(); i++) {
-                oldX[i] = before.get(i).getLeft() + before.get(i).getTranslationX();
-                oldY[i] = before.get(i).getTop() + before.get(i).getTranslationY();
+        int to = math.slotAt(centerX, centerY, pages());
+        if (to != dragTo) {
+            // The tile that was making way goes back, and the one in the new square makes way.
+            List<TileView> moving = new ArrayList<>();
+            for (TileView tile : order) if (tile != dragging && (slots.get(tile) == dragTo || slots.get(tile) == to)) moving.add(tile);
+            float[] oldX = new float[moving.size()], oldY = new float[moving.size()];
+            for (int i = 0; i < moving.size(); i++) {
+                oldX[i] = moving.get(i).getLeft() + moving.get(i).getTranslationX();
+                oldY[i] = moving.get(i).getTop() + moving.get(i).getTranslationY();
             }
-            order.add(to, order.remove(from));
-            for (int i = 0; i < order.size(); i++) {
-                TileView tile = order.get(i);
-                if (tile == dragging) { place(tile, i); continue; }
-                int was = before.indexOf(tile);
-                place(tile, i);
-                if (tile.getLeft() == oldX[was] && tile.getTop() == oldY[was]) continue;
+            dragTo = to;
+            for (int i = 0; i < moving.size(); i++) {
+                TileView tile = moving.get(i);
+                place(tile, preview(tile));
+                if (tile.getLeft() == oldX[i] && tile.getTop() == oldY[i]) continue;
                 tile.animate().cancel();
-                tile.setTranslationX(oldX[was] - tile.getLeft());
-                tile.setTranslationY(oldY[was] - tile.getTop());
+                tile.setTranslationX(oldX[i] - tile.getLeft());
+                tile.setTranslationY(oldY[i] - tile.getTop());
                 tile.animate().translationX(0).translationY(0).setDuration(200).start();
             }
+            layoutAdds();
         }
         dragging.setTranslationX(touchX - grabX - dragging.getLeft());
         dragging.setTranslationY(touchY - grabY - dragging.getTop());
-        autoScroll();
+        edgeTurn();
     }
 
     private void endDrag() {
         TileView tile = dragging;
-        dragging = null;
-        removeCallbacks(scrollStep);
+        // An empty square takes the tile; an occupied one swaps.
+        for (TileView other : order) if (other != tile && slots.get(other) == dragTo) slots.put(other, dragFrom);
+        slots.put(tile, dragTo);
+        boolean moved = dragTo != dragFrom;
+        // A page the move left empty goes at once; the pages after it move back.
+        Map<String, Integer> compact = TileSlots.compact(slotMap(), math.capacity());
+        for (TileView other : order) {
+            int slot = compact.get(other.spec.id);
+            moved |= slot != slots.get(other);
+            slots.put(other, slot);
+        }
+        dragging = null; dragFrom = dragTo = -1;
+        turning = 0;
+        removeCallbacks(turnPage);
+        int x = tile.getLeft() + Math.round(tile.getTranslationX()), y = tile.getTop() + Math.round(tile.getTranslationY());
+        sortBySlot();
+        place(tile, slots.get(tile));
         tile.animate().cancel();
+        tile.setTranslationX(x - tile.getLeft()); tile.setTranslationY(y - tile.getTop());
         tile.animate().translationX(0).translationY(0).scaleX(1f).scaleY(1f).alpha(1f).setDuration(180).start();
         invalidate();
-        if (getParent() instanceof Scroll) ((Scroll) getParent()).snap(0);
-        if (listener != null) listener.onOrderChanged(new ArrayList<>(order));
+        requestLayout();
+        // Show the page the tile ended on (an emptied page before it may have gone).
+        if (getParent() instanceof Scroll) ((Scroll) getParent()).showPage(math.page(slots.get(tile)));
+        if (moved && listener != null) listener.onSlotsChanged(slotMap());
     }
 
-    private final Runnable scrollStep = new Runnable() {
-        @Override public void run() { autoScroll(); }
+    private final Runnable turnPage = new Runnable() {
+        @Override public void run() {
+            if (dragging == null || turning == 0 || !(getParent() instanceof Scroll)) return;
+            Scroll scroll = (Scroll) getParent();
+            scroll.showPage(scroll.currentPage() + turning);
+            postDelayed(this, TURN_AGAIN);
+        }
     };
 
-    /** While a dragged tile is held near the left or right edge, slide toward the next page. */
-    private void autoScroll() {
-        removeCallbacks(scrollStep);
-        if (dragging == null || !(getParent() instanceof HorizontalScrollView)) return;
-        HorizontalScrollView scroll = (HorizontalScrollView) getParent();
-        float x = touchX - scroll.getScrollX() + scroll.getPaddingLeft();
-        int step = x < edge ? -2 * gap : x > scroll.getWidth() - edge ? 2 * gap : 0;
-        if (step == 0) return;
-        int before = scroll.getScrollX();
-        scroll.scrollBy(step, 0);
-        int delta = scroll.getScrollX() - before;
-        if (delta == 0) return;
-        touchX += delta; // the finger is still; the content moved under it
+    /**
+     * A dragged tile held at the left or right edge turns one page after a moment, then one more for
+     * each further moment it stays, so the page next door can be reached without overshooting it.
+     */
+    private void edgeTurn() {
+        int side = 0;
+        if (dragging != null && getParent() instanceof HorizontalScrollView) {
+            HorizontalScrollView scroll = (HorizontalScrollView) getParent();
+            float x = touchX - scroll.getScrollX() + scroll.getPaddingLeft();
+            side = x < edge ? -1 : x > scroll.getWidth() - edge ? 1 : 0;
+        }
+        if (side == turning) return;
+        turning = side;
+        removeCallbacks(turnPage);
+        if (side != 0) postDelayed(turnPage, TURN_DELAY);
+    }
+
+    /** The pages slid under a still finger: the dragged tile stays under it. */
+    void onScrolled(int dx) {
+        if (dragging == null || dx == 0) return;
+        touchX += dx;
         updateDrag();
-        postOnAnimation(scrollStep);
     }
 
     // ---- edit-mode wobble ----
@@ -314,7 +444,7 @@ final class TileGrid extends ViewGroup {
                 double t = SystemClock.uptimeMillis() / 1000.0 * Math.PI * 2 * 3.2;
                 for (int i = 0; i < order.size(); i++) {
                     TileView tile = order.get(i);
-                    tile.setRotation(tile == dragging || tile.spec.isFixed() ? 0f : (float) (1.1 * Math.sin(t + i * 1.9)));
+                    tile.setRotation(tile == dragging ? 0f : (float) (1.1 * Math.sin(t + i * 1.9)));
                 }
             }
         });
@@ -374,6 +504,7 @@ final class TileGrid extends ViewGroup {
 
         @Override protected void onScrollChanged(int x, int y, int oldX, int oldY) {
             super.onScrollChanged(x, y, oldX, oldY);
+            grid.onScrolled(x - oldX);
             invalidate();  // the dots follow the page
         }
 

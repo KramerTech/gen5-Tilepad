@@ -30,9 +30,16 @@ public class VentilationPolicyTest {
         assertEquals(3, VentilationPolicy.level(45.0, 270, 300, 320));
         // Equal thresholds: the highest level whose threshold is reached.
         assertEquals(3, VentilationPolicy.level(30.0, 300, 300, 300));
-        Config c = config("ventLow", "250", "ventMedium", "280", "ventHigh", "350");
-        assertEquals(0, VentilationPolicy.level(c, 24.9)); assertEquals(1, VentilationPolicy.level(c, 25.0));
-        assertEquals(2, VentilationPolicy.level(c, 28.0)); assertEquals(3, VentilationPolicy.level(c, 35.0));
+        // Before per-seat thresholds were saved: the shared ones, for each seat switched on.
+        Config c = config("ventLow", "250", "ventMedium", "280", "ventHigh", "350", "ventPassenger", "true");
+        for (String seat : new String[]{"driver", "passenger"}) {
+            assertEquals(0, VentilationPolicy.level(c, seat, 24.9)); assertEquals(1, VentilationPolicy.level(c, seat, 25.0));
+            assertEquals(2, VentilationPolicy.level(c, seat, 28.0)); assertEquals(3, VentilationPolicy.level(c, seat, 35.0));
+        }
+        // Each seat on its own: its own thresholds, and only the levels switched on.
+        c.set("ventPassenger3", "false"); c.set("ventPassenger2At", "260");
+        assertEquals(2, VentilationPolicy.level(c, "passenger", 35.0)); assertEquals(3, VentilationPolicy.level(c, "driver", 35.0));
+        assertEquals(2, VentilationPolicy.level(c, "passenger", 26.0));
     }
     @Test public void levelsMapToTheVentilationRequestsNotTheHeatOnes() {
         assertEquals(3, VentilationPolicy.seatRequest(1)); assertEquals(4, VentilationPolicy.seatRequest(2)); assertEquals(5, VentilationPolicy.seatRequest(3));
@@ -50,17 +57,24 @@ public class VentilationPolicyTest {
     @Test public void heatingWinsWhenTheThresholdsOverlap() {
         // Heaters at or below 28.0 °C, ventilation from 27.0 °C: both are met between the two.
         Config c = config("heaters", "true", "ventilation", "true", "threshold", "280");
-        assertTrue(VentilationPolicy.heatingWins(c, 27.5)); assertEquals(0, VentilationPolicy.level(c, 27.5));
-        assertTrue(VentilationPolicy.heatingWins(c, 28.0)); assertEquals(0, VentilationPolicy.level(c, 28.0));
-        assertFalse(VentilationPolicy.heatingWins(c, 28.01)); assertEquals(1, VentilationPolicy.level(c, 28.01));
-        assertEquals(3, VentilationPolicy.level(c, 33.0));
-        // With Automatic Heaters off, its threshold means nothing here.
+        assertTrue(VentilationPolicy.heatingWins(c, "driver", 27.5)); assertEquals(0, VentilationPolicy.level(c, "driver", 27.5));
+        assertTrue(VentilationPolicy.heatingWins(c, "driver", 28.0)); assertEquals(0, VentilationPolicy.level(c, "driver", 28.0));
+        assertFalse(VentilationPolicy.heatingWins(c, "driver", 28.01)); assertEquals(1, VentilationPolicy.level(c, "driver", 28.01));
+        assertEquals(3, VentilationPolicy.level(c, "driver", 33.0));
+        // Per seat: the passenger seat isn't heated here (off by default), so it may be ventilated.
+        c.set("ventPassenger1", "true");
+        assertFalse(VentilationPolicy.heatingWins(c, "passenger", 27.5)); assertEquals(1, VentilationPolicy.level(c, "passenger", 27.5));
+        // With Automatic Heaters off, its thresholds mean nothing here.
         c.set("heaters", "false");
-        assertFalse(VentilationPolicy.heatingWins(c, 27.5)); assertEquals(1, VentilationPolicy.level(c, 27.5));
+        assertFalse(VentilationPolicy.heatingWins(c, "driver", 27.5)); assertEquals(1, VentilationPolicy.level(c, "driver", 27.5));
     }
     @Test public void theDefaultThresholdsNeverOverlap() {
-        Config c = config("heaters", "true", "ventilation", "true");
-        for (double t = -40; t <= 60; t += 0.5) assertFalse(HeaterPolicy.cold(t, c.number("threshold")) && VentilationPolicy.level(t, c.number("ventLow"), c.number("ventMedium"), c.number("ventHigh")) > 0);
+        // A fresh install's and an old setup's (Automatic Heaters on with its old defaults).
+        for (Config c : new Config[]{config("ventilation", "true", "passenger1", "true"), config("heaters", "true", "ventilation", "true", "passenger", "true")}) {
+            c.set("ventPassenger", "true");
+            for (String seat : new String[]{"driver", "passenger"}) for (double t = -40; t <= 60; t += 0.5)
+                assertFalse(seat + " " + t, HeaterPolicy.level(c, seat, t) > 0 && VentilationPolicy.level(t, c.number("ventLow"), c.number("ventMedium"), c.number("ventHigh")) > 0);
+        }
     }
     @Test public void theTwoTweaksKeepSeparateSettings() {
         Config c = config("ventilation", "true", "ventUnits", "C", "ventDriver", "false", "ventPassenger", "true", "ventLow", "200");

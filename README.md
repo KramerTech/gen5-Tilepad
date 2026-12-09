@@ -35,8 +35,10 @@ is the one set to HOME); the same goes for its action.
   - **Skip Startup Safety Brief** goes straight past the confirmation screen when the head unit
     starts.
   - **Automatic Heaters** turns on the heaters you choose when you turn the car on in the cold.
-  - **Automatic Ventilation** turns on the ventilation of the seats you choose when you turn the
-    car on in warm weather, at Low, Medium or High by the outside temperature.
+    The steering wheel and each seat level (Low, Medium, High) have their own threshold, and the
+    passenger seat waits for a buckled passenger, at the level the temperature then calls for.
+  - **Automatic Ventilation** does the same for ventilated seats in warm weather, with its own
+    Low, Medium and High threshold for each seat.
   - **Swap Steering-Wheel Track Buttons** makes the up button select the next track and the down
     button the previous one.
   - **Hide Right-Hand Nav Handle** hides the handle at the right edge of most screens, and also
@@ -58,9 +60,14 @@ is the one set to HOME); the same goes for its action.
   CarPlay and Android Auto are off.
 - **Nemesis Manager** shortcut.
 - **Reboot Head Unit**, which asks you to confirm first.
+- **Open Charge Port Door**, on EVs, while the car is in Park.
+- **Seat and steering wheel heat and vent buttons** that work like the car's own warmer buttons,
+  for whichever of those the car has.
 - **Shortcuts** to any screen, including Hyundai and system screens that have no icon. An app
   whose APK has no icon of its own shows its NEMESIS package's icon, as NEMESIS Manager does.
-- **Rearrange, rename and remove** tiles with a long press.
+- **Rearrange, rename and remove** tiles with a long press. Any tile can go in any free square.
+  Tilepad's own tiles can be hidden the same way, and **System Tiles** in Tweaks and Settings
+  shows them again.
 
 Some tiles only appear if the car has the hardware for them. On a gas car there is no Precondition
 tile, and on a head unit without a Wi-Fi module there is no Wi-Fi tile. Preconditioning works on
@@ -73,12 +80,13 @@ send commands.
 | Tile | Shows | Tap |
 | --- | --- | --- |
 | **Wi-Fi** *(only on units with a Wi-Fi module)* | Signal bars, the status (Connected, No network or Off), the network name, the IP address and the link speed. | Opens Android's Wi-Fi settings, where you turn Wi-Fi on or off and pick a network (see below). A long press shows the Wi-Fi MAC address, which you need to reserve a static IP on your router. |
-| **Precondition** *(EVs only)* | The state (Off, Waiting, Active, Unavailable and so on), a spinner while waiting, and the elapsed time. A *Conditioning* pill (a small rounded label) appears while the car's own indicator is on. | See below. |
+| **Battery Preconditioning** *(EVs only)* | The battery's temperature (its coldest cell) in the car's own °F or °C, blue while preconditioning runs, with that target under it and, once the car is heating the battery, a bar toward it. During a session, an estimate of how long until the target appears beside the temperature once the battery has warmed about 2 °C (*ETA Pending* until then). The status pill shows the state (Off, Waiting, Not needed when the battery is already warm, and so on), or *Heating* in green while the car's own indicator is on. The bottom line says what a tap does. Without a battery reading, the state shows in large type instead. | See below. |
 | **Tweaks and Settings** | An On/Off pill, which is on when any tweak is enabled, and a count of the tweaks that are on and off. | Opens the bundled `Tweaks.apk`. Each tweak has a checkbox and a detailed explanation, and Support and Package Manager come after the tweaks. |
 | **ADB** | An On/Off pill, with the port number while ADB is on and *Port closed* while it is off. | Asks you to confirm, then turns ADB over Wi-Fi on or off (see below). |
 | **Nemesis Manager** | | Opens NEMESIS Manager. The tile is dimmed if NEMESIS Manager isn't installed. |
 | **Reboot Head Unit** | | Asks you to confirm, then restarts the head unit by running `nemesis root -c reboot`. |
-| **Add shortcut** | | Opens a searchable list of every screen on the head unit, including Hyundai and system screens that have no icon. |
+| **Open Charge Port Door** *(EVs only)* | Dimmed unless the car is in Park. | Opens the charge port door. |
+| **Driver Seat Heat**, **Passenger Seat Heat**, **Steering Wheel Heat**, **Driver Seat Vent**, **Passenger Seat Vent** *(only what the car has)* | The car's own warmer icon for the level it reports: a seat with 1, 2, 3 or OFF, or the wheel, orange while it heats. Dimmed while the car doesn't report it. | Like the car's buttons: from off to High, then Medium, Low and off again. The wheel turns on or off. |
 
 **Preconditioning with one button.** What a tap does depends on the tile's state:
 - When it is Off, a tap sends Start and opens a progress popup. The popup shows *Waiting for BMS*,
@@ -137,21 +145,23 @@ you to confirm, because turning ADB on has serious consequences:
   the tile turned it on.
 
 **Arranging tiles.**
-- Page one starts with a fixed block of six core tiles: Wi-Fi, ADB and Nemesis Manager on the top
-  row, and Tweaks and Settings, Precondition and Reboot Head Unit below them. A thin vertical
-  divider separates the block from your own tiles. A tile for a feature your car doesn't have is
-  left out of the block.
-- Your tiles fill the rest of page one, which has room for six of them. Any more continue on further
-  pages, with dots at the bottom of the screen. Swipe left and right to move between pages. Later
-  pages have no fixed block or divider.
-- Long-press any tile, then drag it. Tiles wiggle while you are in edit mode.
+- Tilepad's own tiles start on the left of page one: Wi-Fi, ADB and Nemesis Manager on the top
+  row, and Tweaks and Settings, Precondition and Reboot Head Unit below them. A tile for a feature
+  your car doesn't have is left out.
+- Long-press any tile to rearrange. Tiles wiggle while you're in edit mode, and any tile drags to
+  any square, with or without tiles before it. Dropping a tile on another swaps them.
+- In edit mode, every empty square shows **Add shortcut**, and there's always one more page after
+  your last one, all empty squares. Tap one to pick from a searchable list of every screen on the
+  head unit, including Hyundai and system screens that have no icon. The new shortcut goes in that
+  square.
+- To carry a tile to another page, hold it at the edge of the screen. The page turns after a
+  moment, then again each second you keep holding. A page left with no tiles disappears right away,
+  and the pages after it move back.
 - In edit mode, each shortcut gets a ✎ button on its top-left corner to rename it and a − button on
-  its top-right corner to remove it. The six fixed tiles don't move. The Add shortcut tile can be
-  moved, but it can't be removed or renamed. To carry a tile to the next page, drag it to the edge
-  of the screen.
-- To leave edit mode, tap **Done**, tap empty space, or press Back.
-- New shortcuts are added just before the Add shortcut tile. If you rename a shortcut to an empty
-  name, its original name comes back.
+  its top-right corner to remove it. Tilepad's own tiles get a − button to hide them; **System
+  Tiles** in Tweaks and Settings brings them back. Tweaks and Settings can't be hidden.
+- To leave edit mode, tap **Done**, tap the space between squares, or press Back.
+- If you rename a shortcut to an empty name, its original name comes back.
 
 Search and rename use Tilepad's own built-in keyboard, so no Android keyboard app (IME) is needed.
 Long-press ⌫ to clear what you typed. The TUNE knob also works: turn it to move the highlight and

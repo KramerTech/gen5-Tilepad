@@ -105,6 +105,15 @@ public class PreconditioningControllerTest {
         assertFalse(c.start(1000)); assertTrue(c.snapshot(1000).canStop); assertTrue(journal.pending);
         c.stop(2000); c.refresh(3000); assertFalse(journal.pending);
     }
+    @Test public void aFailedCommandStillSaysWhyWhenTheNextReadFails() {
+        FakeVehicle car = new FakeVehicle(); Journal journal = new Journal();
+        PreconditioningController c = ready(car, journal); car.startFails = true;
+        assertFalse(c.start(1000));
+        car.readFails = true; c.refresh(2000);
+        PreconditioningSnapshot s = c.snapshot(2000);
+        assertEquals(PreconditioningSnapshot.State.ERROR, s.state); assertTrue(s.detail, s.detail.contains("Rejected"));
+        assertTrue(s.canStop);
+    }
     @Test public void failedJournalPreventsAnyTransmission() {
         FakeVehicle car = new FakeVehicle();
         PreconditioningController c = new PreconditioningController(car, value -> { throw new IllegalStateException("Full"); });

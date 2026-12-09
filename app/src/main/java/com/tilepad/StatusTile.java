@@ -16,6 +16,8 @@ abstract class StatusTile extends TileView {
     final Glyph glyph;
     final SpinnerView spinner;
     final TextView pill, caption, headline, detail, meta;
+    /** Right ends of the headline and the bottom line; empty unless a tile sets them. */
+    final TextView headlineRight, metaRight;
     private final View pillDot;
     private final LinearLayout pillBox, rows;
     private final FrameLayout content;
@@ -25,10 +27,13 @@ abstract class StatusTile extends TileView {
     /** The width the tile was last measured at; -1 before the first. */
     private int measuredWidth = -1;
 
-    /** The glyph's ring is 64 dp with the 44 dp glyph centred in it; these are its top offsets. */
-    private static final int ICON_TOP = -6, COMPACT_ICON_TOP = -10;
-    /** With the ring 10 dp left of the content's edge, where the ring and the glyph end. */
-    private static final int RING_RIGHT = 54, GLYPH_RIGHT = 44;
+    /**
+     * The spinner ring is 54 dp, 5 dp around the 44 dp glyph centred in it, so it stays close to the
+     * icon and inside the tile's rounded edge; these are its top offsets (the glyph 5 dp lower).
+     */
+    private static final int RING = 54, RING_INSET = (RING - 44) / 2, ICON_TOP = -1, COMPACT_ICON_TOP = -5;
+    /** With the ring RING_INSET left of the content's edge, where the ring and the glyph end. */
+    private static final int RING_RIGHT = RING - RING_INSET, GLYPH_RIGHT = 44;
     private static final int ROW_GAP = 6, COMPACT_ROW_GAP = 2;
 
     StatusTile(Ui ui, TileSpec spec, EditListener edits, Glyph.Kind kind, String captionText) {
@@ -36,19 +41,23 @@ abstract class StatusTile extends TileView {
         content = new FrameLayout(ui.context);
         int pad = ui.dp(18);
         content.setPadding(pad, pad, pad, ui.dp(16));
+        // The spinner ring sits a little outside the padding (so the glyph lines up with the text):
+        // draw it whole rather than cut flat at the padding's edge.
+        content.setClipToPadding(false);
 
         FrameLayout icon = new FrameLayout(ui.context);
         spinner = new SpinnerView(ui.context, ui.dp(3));
         icon.addView(spinner, new FrameLayout.LayoutParams(-1, -1));
-        glyph = new Glyph(kind, Ui.MUTED, ui.dp(44));
+        // The icon and its spinner are always blue: a tile's state shows in its pill and text, never the icon.
+        glyph = new Glyph(kind, Ui.ACCENT, ui.dp(44));
         android.widget.ImageView image = new android.widget.ImageView(ui.context);
         image.setImageDrawable(glyph);
         image.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         icon.addView(image, new FrameLayout.LayoutParams(ui.dp(44), ui.dp(44), Gravity.CENTER));
-        // The glyph sits centred in its 64 dp spinner ring; shift the ring so the glyph itself
+        // The glyph sits centred in its spinner ring; shift the ring so the glyph itself
         // starts at the same left edge as the caption text below it.
-        iconParams = new FrameLayout.LayoutParams(ui.dp(64), ui.dp(64), Gravity.TOP | Gravity.LEFT);
-        iconParams.leftMargin = -ui.dp(10);
+        iconParams = new FrameLayout.LayoutParams(ui.dp(RING), ui.dp(RING), Gravity.TOP | Gravity.LEFT);
+        iconParams.leftMargin = -ui.dp(RING_INSET);
         // Up a little, so the glyph doesn't crowd the caption below it.
         iconParams.topMargin = ui.dp(ICON_TOP);
         content.addView(icon, iconParams);
@@ -74,9 +83,18 @@ abstract class StatusTile extends TileView {
         detail = ui.line("", 17, Ui.TEXT, false);
         meta = ui.line("", 14, Ui.MUTED, false);
         addLine(rows, caption, 0);
-        addLine(rows, headline, ROW_GAP);
+        headlineRight = ui.line("", 14, Ui.MUTED, false);
+        LinearLayout top = ui.row();
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.addView(headline, new LinearLayout.LayoutParams(0, -2, 1f));
+        top.addView(headlineRight, new LinearLayout.LayoutParams(-2, -2));
+        addLine(rows, top, ROW_GAP);
         addLine(rows, detail, ROW_GAP);
-        addLine(rows, meta, ROW_GAP);
+        metaRight = ui.line("", 14, Ui.MUTED, false);
+        LinearLayout bottom = ui.row();
+        bottom.addView(meta, new LinearLayout.LayoutParams(0, -2, 1f));
+        bottom.addView(metaRight, new LinearLayout.LayoutParams(-2, -2));
+        addLine(rows, bottom, ROW_GAP);
         content.addView(rows, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
         setContent(content);
     }
@@ -100,11 +118,12 @@ abstract class StatusTile extends TileView {
         android.text.Layout pillLayout = pill.getLayout();
         if (!pillCompact && pillBox.getVisibility() == VISIBLE && pillLayout != null && pillLayout.getEllipsisCount(0) > 0) {
             setPillCompact(true);
+            remeasure();
             super.onMeasure(widthSpec, heightSpec);
         }
         int inner = content.getMeasuredHeight() - content.getPaddingTop() - content.getPaddingBottom();
         int rowsAtUsualGaps = rows.getMeasuredHeight() + (compact ? 3 * ui.dp(ROW_GAP - COMPACT_ROW_GAP) : 0);
-        int glyphBottom = ui.dp(ICON_TOP + (64 + 44) / 2);
+        int glyphBottom = ui.dp(ICON_TOP + (RING + 44) / 2);
         boolean tight = inner - rowsAtUsualGaps < glyphBottom + ui.dp(4);
         if (tight == compact) return;
         compact = tight;
@@ -112,7 +131,17 @@ abstract class StatusTile extends TileView {
         for (int i = 1; i < rows.getChildCount(); i++) {
             ((LinearLayout.LayoutParams) rows.getChildAt(i).getLayoutParams()).topMargin = ui.dp(compact ? COMPACT_ROW_GAP : ROW_GAP);
         }
+        remeasure();
         super.onMeasure(widthSpec, heightSpec);
+    }
+
+    /**
+     * Margins or padding changed inside onMeasure: without this, a child given the same size as a
+     * moment ago keeps its old measurement, so the rows kept their old height with the new gaps and
+     * the last row was cut off (after edit mode's page dots went away and the tile grew again).
+     */
+    private void remeasure() {
+        content.forceLayout(); rows.forceLayout(); pillBox.forceLayout();
     }
 
     private void setPillCompact(boolean value) {
@@ -122,7 +151,7 @@ abstract class StatusTile extends TileView {
         pill.setTextSize(value ? 12 : 13);
     }
 
-    private void addLine(LinearLayout parent, TextView view, int topDp) {
+    private void addLine(LinearLayout parent, View view, int topDp) {
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
         p.topMargin = ui.dp(topDp);
         parent.addView(view, p);

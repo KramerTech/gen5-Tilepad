@@ -15,9 +15,11 @@ final class TileSupport {
 
     /** wifiClient: the radio may join networks, not just run the CarPlay/Android Auto hotspot. */
     final boolean wifi, wifiClient, precondition;
+    /** An EV (com.hkmc.hardware.ev): the charge-port door tile. Not for a simulated vehicle. */
+    final boolean ev;
 
-    private TileSupport(boolean wifi, boolean wifiClient, boolean precondition) {
-        this.wifi = wifi; this.wifiClient = wifiClient; this.precondition = precondition;
+    private TileSupport(boolean wifi, boolean wifiClient, boolean precondition, boolean ev) {
+        this.wifi = wifi; this.wifiClient = wifiClient; this.precondition = precondition; this.ev = ev;
     }
 
     /**
@@ -34,16 +36,17 @@ final class TileSupport {
         for (String name : features) if (name != null && name.startsWith(HKMC_PREFIX)) { hyundai = true; break; }
         boolean client = features.contains(ANDROID_WIFI);
         boolean wifi = hyundai ? features.contains(WIFI_MODULE) : client;
-        return new TileSupport(wifi, wifi && client, simulatedVehicle || features.contains(EV));
+        return new TileSupport(wifi, wifi && client, simulatedVehicle || features.contains(EV), features.contains(EV));
     }
 
     /** Design previews show every tile. */
-    static TileSupport all() { return new TileSupport(true, true, true); }
+    static TileSupport all() { return new TileSupport(true, true, true, true); }
 
     boolean shows(TileSpec.Kind kind) {
         switch (kind) {
             case WIFI: return wifi;
             case PRECONDITION: return precondition;
+            case CHARGE_PORT: return ev;
             default: return true;
         }
     }

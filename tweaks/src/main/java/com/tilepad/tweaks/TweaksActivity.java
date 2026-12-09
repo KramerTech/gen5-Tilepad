@@ -6,12 +6,16 @@ import android.content.DialogInterface;
 import android.content.pm.ApplicationInfo;
 import android.content.res.Configuration;
 import android.content.res.Resources;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.ColorMatrix;
+import android.graphics.ColorMatrixColorFilter;
 import android.graphics.ColorFilter;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.*;
 import android.os.*;
@@ -86,6 +90,7 @@ public final class TweaksActivity extends Activity {
             try { values.load(new java.io.StringReader(getPreferences(0).getString("preview", ""))); } catch (Exception ignored) { }
         }
         try { stock = getPackageManager().getResourcesForApplication("com.hkmc.daudio.app.ev3"); } catch (Exception ignored) { }
+        try { climate = getPackageManager().getResourcesForApplication(CLIMATE); } catch (Exception ignored) { }
         edits.reset(values); render(); refresh();
     }
     @Override protected void onResume() { super.onResume(); if (ready && !busy && !edits.hasWork()) refresh(); main.post(liveRefresh); }
@@ -153,10 +158,11 @@ public final class TweaksActivity extends Activity {
         for (int i = 0; i < entries.length; i++) {
             final int index = i; TweakInfo item = entries[i];
             TextView tab = text(item.railTitle(), 26, i == selected ? accent : ink);
-            // Support and Package Manager aren't tweaks: a mark sets each apart.
-            if (item == TweakInfo.SUPPORT || item == TweakInfo.UPDATES) {
+            // System Tiles, Support and Package Manager aren't tweaks: a mark sets each apart.
+            if (item == TweakInfo.TILES || item == TweakInfo.SUPPORT || item == TweakInfo.UPDATES) {
                 int c = i == selected ? accent : ink;
-                tab.setCompoundDrawablesWithIntrinsicBounds(item == TweakInfo.SUPPORT ? helpMark(c, dp(28)) : updateMark(c, dp(28)), null, null, null);
+                tab.setCompoundDrawablesWithIntrinsicBounds(item == TweakInfo.TILES ? tilesMark(c, dp(28))
+                    : item == TweakInfo.SUPPORT ? helpMark(c, dp(28)) : updateMark(c, dp(28)), null, null, null);
                 tab.setCompoundDrawablePadding(dp(12));
             }
             tab.setPadding(dp(14), dp(10), dp(14), dp(10)); tab.setMinHeight(dp(72));
@@ -168,19 +174,24 @@ public final class TweaksActivity extends Activity {
             tab.setContentDescription(item.railTitle() + (i == selected ? ", selected" : ""));
             tab.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
                 if (selected == index || savingReport || updating()) return;
+                if (edits.hasWork()) { main.removeCallbacks(saveFlush); flushEdits(); }
                 selected = index; reportNotice = null; if (ready) error = null; getPreferences(0).edit().putInt("selected", selected).apply();
                 controlScroll.scrollTo(0, 0); helpScroll.scrollTo(0, 0); revealSelection = true; render();
             } });
             rail.addView(tab, new LinearLayout.LayoutParams(-1, -2)); divider(rail);
         }
         controlScroll = scroller("Selected tweak controls"); controls = column(); controls.setPadding(0, 0, 0, dp(24)); controlScroll.addView(controls);
-        panes.addView(controlScroll, new LinearLayout.LayoutParams(dp(600 * scale), -1)); verticalDivider(panes);
-        final TweakInfo item = entries[selected];
-        if (item == TweakInfo.SUPPORT) support(); else if (item == TweakInfo.UPDATES) packageManager(); else tweak(item);
         helpScroll = scroller("Feature explanation"); LinearLayout help = column(); helpScroll.addView(help);
-        panes.addView(helpScroll, new LinearLayout.LayoutParams(0, -1, 1));
-        TextView description = text(item.help, 24, ink); description.setGravity(Gravity.TOP); description.setLineSpacing(dp(3), 1f);
-        description.setPadding(dp(30), dp(24), dp(30), dp(30)); help.addView(description, new LinearLayout.LayoutParams(-1, -2));
+        final TweakInfo item = entries[selected];
+        if (seatPage(item)) panes.addView(seats(item), new LinearLayout.LayoutParams(0, -1, 1));
+        else {
+            panes.addView(controlScroll, new LinearLayout.LayoutParams(dp(600 * scale), -1)); verticalDivider(panes);
+            if (item == TweakInfo.SUPPORT) support(); else if (item == TweakInfo.UPDATES) packageManager();
+            else if (item == TweakInfo.TILES) systemTiles(); else tweak(item);
+            panes.addView(helpScroll, new LinearLayout.LayoutParams(0, -1, 1));
+            TextView description = text(item.help, 24, ink); description.setGravity(Gravity.TOP); description.setLineSpacing(dp(3), 1f);
+            description.setPadding(dp(30), dp(24), dp(30), dp(30)); help.addView(description, new LinearLayout.LayoutParams(-1, -2));
+        }
         final ScrollView railView = railScroll, controlView = controlScroll, helpView = helpScroll;
         final boolean reveal = revealSelection; revealSelection = false;
         railView.post(new Runnable() { @Override public void run() {
@@ -269,22 +280,42 @@ public final class TweaksActivity extends Activity {
             if (item.id.equals("dst")) {
                 note("Daylight-saving schedule", false);
                 choice("region", new String[]{"us", "eu", "none"}, new String[]{"US / Canada", "Europe", "No daylight saving"});
-            } else if (item.id.equals("ventilation")) {
-                note("Ventilate the seats when the car is turned on and the outside temperature is at or above:", false);
-                ventilationThreshold("ventLow", "1 Low"); ventilationThreshold("ventMedium", "2 Medium"); ventilationThreshold("ventHigh", "3 High");
-                choice("ventUnits", new String[]{"F", "C"}, new String[]{"Fahrenheit (°F)", "Celsius (°C)"});
-                ventilatedSeat("ventDriver", "driver", "Driver seat"); ventilatedSeat("ventPassenger", "passenger", "Passenger seat");
-            } else {
-                note("Turn the heaters on when the car is turned on and the outside temperature is at or below:", false);
-                LinearLayout temp = new LinearLayout(this); temp.setGravity(Gravity.CENTER_VERTICAL); temp.setPadding(dp(18), 0, dp(18), 0);
-                temp.addView(button("−", "Lower temperature threshold", new View.OnClickListener() { @Override public void onClick(View v) { adjustThreshold(-1); } }), new LinearLayout.LayoutParams(dp(72), dp(60)));
-                TextView reading = text(thresholdLabel(), 24, ink); reading.setGravity(Gravity.CENTER); temp.addView(reading, new LinearLayout.LayoutParams(0, dp(64), 1));
-                temp.addView(button("+", "Raise temperature threshold", new View.OnClickListener() { @Override public void onClick(View v) { adjustThreshold(1); } }), new LinearLayout.LayoutParams(dp(72), dp(60)));
-                controls.addView(temp); divider(controls);
-                choice("units", new String[]{"F", "C"}, new String[]{"Fahrenheit (°F)", "Celsius (°C)"});
-                heater("driver", "Driver seat", "driverLevel"); heater("wheel", "Steering wheel", null); heater("passenger", "Passenger seat (only with a passenger)", "passengerLevel");
             }
         }
+    }
+    /**
+     * The middle pane for System Tiles: a switch per system tile the launcher can hide, leaving out the
+     * ones this car can't show (the launcher's own rules: TileSupport, and the heaters the car reports).
+     */
+    private void systemTiles() {
+        note("Show these tiles in the launcher:", false);
+        Config config = new Config(values);
+        boolean ev = getPackageManager().hasSystemFeature("com.hkmc.hardware.ev");
+        // A Hyundai unit without the Wi-Fi module has no Wi-Fi tile (elsewhere Android's own flag decides).
+        boolean wifi = getPackageManager().hasSystemFeature(hyundai() ? "com.hkmc.software.wifi.module" : "android.hardware.wifi");
+        String[][] tiles = {{"tileWifi", "Wi-Fi"}, {"tileAdb", "ADB"}, {"tileNemesis", "Nemesis Manager"},
+            {"tilePrecondition", "Precondition"}, {"tileReboot", "Reboot Head Unit"},
+            {"tileChargePort", "Open Charge Port Door"}, {"tileHeatDriver", "Driver Seat Heat"},
+            {"tileHeatPassenger", "Passenger Seat Heat"}, {"tileHeatWheel", "Steering Wheel Heat"},
+            {"tileVentDriver", "Driver Seat Vent"}, {"tileVentPassenger", "Passenger Seat Vent"}};
+        // The car's equipment, when it could be read: a heater or ventilated seat it doesn't have has no tile.
+        Map<String, String> fitted = new HashMap<>();
+        fitted.put("tileHeatDriver", "fitted.driver"); fitted.put("tileHeatPassenger", "fitted.passenger");
+        fitted.put("tileHeatWheel", "fitted.wheel"); fitted.put("tileVentDriver", "ventilated.driver");
+        fitted.put("tileVentPassenger", "ventilated.passenger");
+        for (String[] tile : tiles) {
+            if ((tile[0].equals("tilePrecondition") || tile[0].equals("tileChargePort")) && !ev) continue;
+            if (tile[0].equals("tileWifi") && !wifi) continue;
+            if (fitted.containsKey(tile[0]) && "false".equals(audit.getProperty(fitted.get(tile[0])))) continue;
+            checkbox(controls, tile[1], tile[0], config.checked(tile[0]), ready && !busy);
+        }
+        note("Only the tiles this car can use are listed. Tweaks and Settings is always shown.", false);
+    }
+    /** A Hyundai or Kia head unit: its firmware declares the car's options as com.hkmc system features. */
+    private boolean hyundai() {
+        android.content.pm.FeatureInfo[] features = getPackageManager().getSystemAvailableFeatures();
+        if (features != null) for (android.content.pm.FeatureInfo f : features) if (f.name != null && f.name.startsWith("com.hkmc.")) return true;
+        return false;
     }
     /** The middle pane for Support: this head unit's software, then the log button or where the log went. */
     private void support() {
@@ -982,25 +1013,6 @@ public final class TweaksActivity extends Activity {
         } });
         parent.addView(row, new LinearLayout.LayoutParams(-1, -2)); divider(parent);
     }
-    private void heater(String key, String label, String level) {
-        // A heater this trim doesn't have: nothing to choose, and nothing a log could add.
-        if ("false".equals(audit.getProperty("fitted." + key))) {
-            note("This car doesn't have a heated " + (key.equals("wheel") ? "steering wheel" : key + " seat") + ".", false); divider(controls);
-            return;
-        }
-        Config config = new Config(values); checkbox(controls, label, key, config.checked(key), ready && !busy);
-        if (key.equals("passenger")) note(TweakInfo.PASSENGER_HEAT, false);
-        if (level != null && config.checked(key)) choice(level, new String[]{"1", "2", "3"}, new String[]{"1 Low", "2 Medium", "3 High"});
-    }
-    private void ventilatedSeat(String key, String seat, String label) {
-        // A seat this trim doesn't ventilate: nothing to choose, and nothing a log could add.
-        if ("false".equals(audit.getProperty("ventilated." + seat))) {
-            note("This car doesn't have a ventilated " + seat + " seat.", false); divider(controls);
-            return;
-        }
-        checkbox(controls, label, key, new Config(values).checked(key), ready && !busy);
-        if (seat.equals("passenger")) note(TweakInfo.PASSENGER_VENTILATION, false);
-    }
     private void choice(final String key, final String[] keys, String[] labels) {
         RadioGroup group = new RadioGroup(this); group.setOrientation(LinearLayout.VERTICAL);
         if (!key.equals("region")) group.setOrientation(LinearLayout.HORIZONTAL);
@@ -1022,7 +1034,9 @@ public final class TweaksActivity extends Activity {
     private final Properties live = new Properties();
     private final Runnable liveRefresh = new Runnable() { @Override public void run() {
         boolean changed = false;
-        for (String id : Config.IDS) {
+        List<String> files = new ArrayList<>(Arrays.asList(Config.IDS));
+        files.add("heaters.started"); files.add("ventilation.started");
+        for (String id : files) {
             String now;
             try { now = new String(com.tilepad.tweakcore.Files.read(new java.io.File(Platform.LIVE, id)), "UTF-8"); }
             catch (Exception e) { continue; }
@@ -1060,32 +1074,330 @@ public final class TweaksActivity extends Activity {
         TextView v = text(label, problem ? 20 : 22, problem ? problemInk : muted); int spacing = entries[selected].id.equals("dst") && !problem ? 7 : 16;
         v.setPadding(dp(30), dp(spacing), dp(24), dp(spacing)); controls.addView(v);
     }
-    private String thresholdLabel() {
-        Config config = new Config(values); double c = config.number("threshold") / 10.0, f = c * 9 / 5 + 32;
-        return config.get("units").equals("F") ? String.format(Locale.US, "%.0f°F  (%.1f°C)", f, c) : String.format(Locale.US, "%.1f°C  (%.0f°F)", c, f);
+    // ---- Automatic Heaters and Automatic Ventilation: one page, a card per heater and seat level ----
+
+    private static final String CLIMATE = "com.hkmc.telematics.service.apps.climate";
+    private static final String[] LEVELS = {"Low", "Medium", "High"};
+    /** The car's climate app, whose own pictures of each seat level (and the steering wheel) the cards show. */
+    private Resources climate;
+    private final Map<String, Bitmap> pictures = new HashMap<>();
+
+    /** No heater (or no ventilated seat) on this trim: the old pane says so instead of offering the tweak. */
+    private boolean absent(TweakInfo item) {
+        if (item.id.equals("heaters")) return "false".equals(audit.getProperty("fitted.driver"))
+            && "false".equals(audit.getProperty("fitted.passenger")) && "false".equals(audit.getProperty("fitted.wheel"));
+        return "false".equals(audit.getProperty("ventilated.driver")) && "false".equals(audit.getProperty("ventilated.passenger"));
     }
-    private void adjustThreshold(int delta) {
-        Config config = new Config(values); double c = config.number("threshold") / 10.0;
-        int next = config.get("units").equals("C") ? config.number("threshold") + delta * 10 : (int) Math.round(((Math.round(c * 9 / 5 + 32) + delta) - 32) * 50.0 / 9);
-        save("set", "threshold", Integer.toString(Math.max(-400, Math.min(600, next))));
+    private boolean seatPage(TweakInfo item) {
+        return (item.id.equals("heaters") || item.id.equals("ventilation")) && ready && unavailable(item.id).isEmpty() && !absent(item);
     }
-    /** One of Automatic Ventilation's thresholds: the level it selects, then the temperature between − and +. */
-    private void ventilationThreshold(final String key, String level) {
-        note(level + " at or above:", false);
-        LinearLayout temp = new LinearLayout(this); temp.setGravity(Gravity.CENTER_VERTICAL); temp.setPadding(dp(18), 0, dp(18), 0);
-        temp.addView(button("−", "Lower the " + level + " threshold", new View.OnClickListener() { @Override public void onClick(View v) { adjustVentilationThreshold(key, -1); } }), new LinearLayout.LayoutParams(dp(72), dp(60)));
-        TextView reading = text(ventilationThresholdLabel(key), 24, ink); reading.setGravity(Gravity.CENTER); temp.addView(reading, new LinearLayout.LayoutParams(0, dp(64), 1));
-        temp.addView(button("+", "Raise the " + level + " threshold", new View.OnClickListener() { @Override public void onClick(View v) { adjustVentilationThreshold(key, 1); } }), new LinearLayout.LayoutParams(dp(72), dp(60)));
-        controls.addView(temp); divider(controls);
+    private boolean night() { return (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES; }
+    /**
+     * A card's highlight colors, edge and note text, for night and day: started heat orange, started
+     * ventilation a very light bluish white (a steel blue by day, where white wouldn't show), a passenger
+     * level waiting for a passenger yellow. Notes are 4.5:1 or better on their tinted cards in both modes.
+     */
+    private int startedInk() { return startedInk(true); }
+    private int startedInk(boolean heat) { return heat ? night() ? 0xffffb066 : 0xffa34800 : night() ? 0xffd6e6ff : 0xff2e5480; }
+    private int startedEdge(boolean heat) { return heat ? 0xffff8c28 : night() ? 0xffd6e6ff : 0xff5f86b8; }
+    private int waitingInk() { return night() ? 0xffffd23f : 0xff6e5200; }
+    private int waitingEdge() { return night() ? 0xffffd23f : 0xffc79500; }
+
+    /**
+     * The page: the tweak's switch, what it does and the passenger rule, units and the long explanation
+     * (ⓘ); then a column per heater (wheel, driver, passenger) with a card per level, each its own
+     * threshold and switch. Blue: switched on; orange (heat) or bluish white (ventilation): started this drive, with what it read and met; yellow: a passenger level met with no passenger buckled up.
+     */
+    private View seats(final TweakInfo item) {
+        final boolean heat = item.id.equals("heaters");
+        final Config config = new Config(values);
+        final boolean on = config.enabled(item.id);
+        LinearLayout page = column(); page.setPadding(dp(13), dp(13), dp(13), dp(13));
+
+        LinearLayout head = new LinearLayout(this); head.setGravity(Gravity.CENTER_VERTICAL);
+        boolean allowed = ready && !busy && (on || (!checking && unavailable(item.id).isEmpty()));
+        head.addView(toggle(on, true, item.title, allowed, new View.OnClickListener() {
+            @Override public void onClick(View v) { save("set", item.id, Boolean.toString(!on)); }
+        }), new LinearLayout.LayoutParams(dp(51), dp(29)));
+        LinearLayout words = column(); words.setPadding(dp(12), 0, dp(12), 0);
+        LinearLayout titleRow = new LinearLayout(this); titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        titleRow.addView(text(item.title, 20, ink), new LinearLayout.LayoutParams(-2, -2));
+        // What it does beside the title, or why a change was refused. What it did this drive is on the cards.
+        String beside = error != null ? error : heat ? TweakInfo.HEAT_SUMMARY : TweakInfo.VENT_SUMMARY;
+        TextView summary = text(beside, 14, error != null ? problemInk : ink); summary.setSingleLine(true); summary.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        summary.setPadding(dp(12), 0, 0, 0); summary.setContentDescription(beside);
+        titleRow.addView(summary, new LinearLayout.LayoutParams(0, -2, 1));
+        words.addView(titleRow);
+        LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(-2, -2); pp.topMargin = dp(3);
+        words.addView(text(heat ? TweakInfo.PASSENGER_HEAT : TweakInfo.PASSENGER_VENTILATION, 14, muted), pp);
+        head.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+        head.addView(units(heat, config.get(heat ? "units" : "ventUnits").equals("F")), new LinearLayout.LayoutParams(dp(86), dp(40)));
+        TextView info = text("i", 20, accent); info.setTypeface(Typeface.SERIF, Typeface.BOLD); info.setGravity(Gravity.CENTER);
+        GradientDrawable ring = new GradientDrawable(); ring.setShape(GradientDrawable.OVAL); ring.setStroke(Math.max(2, dp(1.3f)), line); info.setBackground(ring);
+        info.setContentDescription("How " + item.title + " works"); info.setClickable(true); info.setFocusable(true);
+        info.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { explain(item); } });
+        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(dp(40), dp(40)); ip.leftMargin = dp(12);
+        head.addView(info, ip);
+        page.addView(head, new LinearLayout.LayoutParams(-1, dp(58)));
+
+        View rule = new View(this); rule.setBackgroundColor(line);
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, Math.max(2, dp(1.3f))); rp.setMargins(-dp(13), dp(7), -dp(13), dp(7));
+        page.addView(rule, rp);
+
+        LinearLayout grid = new LinearLayout(this);
+        page.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1));
+        Properties started = started(heat ? "heaters" : "ventilation");
+        if (heat) { grid.addView(wheelColumn(config, on, started), new LinearLayout.LayoutParams(0, -1, 0.62f)); columnRule(grid); }
+        grid.addView(seatColumn(heat, "driver", "Driver seat", config, on, started), new LinearLayout.LayoutParams(0, -1, 1));
+        columnRule(grid);
+        grid.addView(seatColumn(heat, "passenger", "Passenger seat", config, on, started), new LinearLayout.LayoutParams(0, -1, 1));
+        return page;
     }
-    private String ventilationThresholdLabel(String key) {
-        Config config = new Config(values); double c = config.number(key) / 10.0, f = c * 9 / 5 + 32;
-        return config.get("ventUnits").equals("F") ? String.format(Locale.US, "%.0f°F  (%.1f°C)", f, c) : String.format(Locale.US, "%.1f°C  (%.0f°F)", c, f);
+    /** A vertical rule between columns, from the line under the header to the bottom edge. */
+    private void columnRule(LinearLayout grid) {
+        View v = new View(this); v.setBackgroundColor(line);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(Math.max(2, dp(1.3f)), -1); p.setMargins(dp(10), -dp(7), dp(10), -dp(13));
+        grid.addView(v, p);
     }
-    private void adjustVentilationThreshold(String key, int delta) {
-        Config config = new Config(values); double c = config.number(key) / 10.0;
-        int next = config.get("ventUnits").equals("C") ? config.number(key) + delta * 10 : (int) Math.round(((Math.round(c * 9 / 5 + 32) + delta) - 32) * 50.0 / 9);
-        save("set", key, Integer.toString(Math.max(-400, Math.min(600, next))));
+    private View heading(String label, LinearLayout column) {
+        TextView h = text(label, 16, ink); h.setPadding(0, 0, 0, dp(5));
+        column.addView(h, new LinearLayout.LayoutParams(-1, dp(26))); return h;
+    }
+    private View wheelColumn(final Config config, final boolean on, Properties started) {
+        LinearLayout column = column(); heading("Steering wheel", column);
+        if ("false".equals(audit.getProperty("fitted.wheel"))) { column.addView(text("This car doesn't have a heated steering wheel.", 13, muted)); return column; }
+        final boolean wheel = config.checked("wheel");
+        String[] at = started.getProperty("wheel", "").split(" ");
+        boolean fired = at.length == 2;
+        FrameLayout card = new FrameLayout(this);
+        card.setBackground(cardBackground(fired ? startedEdge(true) : 0, on && wheel, 0x26));
+        LinearLayout inner = column(); inner.setGravity(Gravity.CENTER); inner.setPadding(dp(13), dp(40), dp(13), dp(13));
+        ImageView picture = new ImageView(this); picture.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        show(picture, picture("clm_bg_driveronly_steeringwheel"), on && wheel);
+        picture.setContentDescription("Steering wheel");
+        inner.addView(picture, new LinearLayout.LayoutParams(dp(120), dp(120)));
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-2, dp(36)); sp.topMargin = dp(16);
+        inner.addView(stepper(display(config.number("wheelAt"), fahrenheit(config, true)) + unit(config, true), "steering wheel", ready && !busy && on && wheel,
+            new View.OnClickListener() { @Override public void onClick(View v) { stepWheel(-1); } },
+            new View.OnClickListener() { @Override public void onClick(View v) { stepWheel(1); } }, 34, 74), sp);
+        card.addView(inner, new FrameLayout.LayoutParams(-1, -1));
+        if (fired) {
+            TextView badge = text(startedText(true, Integer.parseInt(at[0]), Integer.parseInt(at[1]), config), 10, startedInk());
+            badge.setPadding(dp(8), dp(3), dp(8), dp(3));
+            FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.LEFT); bp.setMargins(dp(9), dp(9), dp(60), 0);
+            card.addView(badge, bp);
+        }
+        FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(dp(43), dp(24), Gravity.TOP | Gravity.RIGHT); tp.setMargins(0, dp(9), dp(9), 0);
+        card.addView(toggle(wheel, false, "Steering wheel heater", ready && !busy, new View.OnClickListener() {
+            @Override public void onClick(View v) { save("set", "wheel", Boolean.toString(!wheel)); }
+        }), tp);
+        column.addView(card, new LinearLayout.LayoutParams(-1, 0, 1));
+        return column;
+    }
+    private View seatColumn(boolean heat, String seat, String label, Config config, boolean on, Properties started) {
+        LinearLayout column = column(); heading(label, column);
+        String fitted = audit.getProperty((heat ? "fitted." : "ventilated.") + seat);
+        if ("false".equals(fitted)) { column.addView(text("This car doesn't have a " + (heat ? "heated " : "ventilated ") + seat + " seat.", 13, muted)); return column; }
+        String[] at = started.getProperty(seat, "").split(" ");
+        int fired = at.length == 3 ? Integer.parseInt(at[0]) : 0;
+        // The level the car start's reading met for the passenger, while no one has buckled up.
+        String[] waited = started.getProperty(seat + "Waiting", "").split(" ");
+        int alone = fired == 0 && waited.length == 3 ? Integer.parseInt(waited[0]) : 0;
+        for (int level = 1; level <= 3; level++) {
+            String note = fired == level ? startedText(heat, Integer.parseInt(at[1]), Integer.parseInt(at[2]), config) : alone == level ? "No Passenger" : null;
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-1, dp(72)); if (level > 1) cp.topMargin = dp(5);
+            column.addView(levelCard(heat, seat, label, level, config, on, note, fired == level, alone == level), cp);
+        }
+        return column;
+    }
+    /** note: what started this level this drive (fired), or that it's waiting for a passenger who hasn't buckled up (waiting). */
+    private View levelCard(final boolean heat, String seat, String seatLabel, final int level, Config config, boolean on, String note, boolean fired, boolean waiting) {
+        final String prefix = heat ? seat : "vent" + Character.toUpperCase(seat.charAt(0)) + seat.substring(1);
+        final boolean levelOn = config.checked(prefix + level);
+        final boolean f = fahrenheit(config, heat);
+        LinearLayout card = new LinearLayout(this); card.setGravity(Gravity.CENTER_VERTICAL); card.setPadding(dp(11), dp(6), dp(11), dp(6));
+        // Yellow is tinted more by day, or it reads as beige.
+        card.setBackground(cardBackground(fired ? startedEdge(heat) : waiting ? waitingEdge() : 0, on && levelOn, waiting && !night() ? 0x40 : 0x26));
+        ImageView picture = new ImageView(this); picture.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        show(picture, picture("clm_bg_" + seat + (heat ? "_heat_0" : "_vent_0") + level), on && levelOn);
+        picture.setContentDescription(seatLabel + ", " + LEVELS[level - 1].toLowerCase(Locale.US) + (heat ? " heat" : " ventilation"));
+        card.addView(picture, new LinearLayout.LayoutParams(dp(43), dp(52)));
+        LinearLayout words = column(); words.setPadding(dp(8), 0, dp(8), 0);
+        words.addView(text(LEVELS[level - 1], 17, ink));
+        if (note != null) words.addView(text(note, 10, fired ? startedInk(heat) : waiting ? waitingInk() : accent));
+        card.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+        String who = seatLabel.toLowerCase(Locale.US) + " " + LEVELS[level - 1];
+        card.addView(stepper(display(config.number(prefix + level + "At"), f) + unit(config, heat), who, ready && !busy && on && levelOn,
+            new View.OnClickListener() { @Override public void onClick(View v) { stepLevel(heat, prefix, level, -1); } },
+            new View.OnClickListener() { @Override public void onClick(View v) { stepLevel(heat, prefix, level, 1); } }, 32, 61),
+            new LinearLayout.LayoutParams(-2, dp(34)));
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(dp(43), dp(24)); tp.leftMargin = dp(18);
+        card.addView(toggle(levelOn, false, seatLabel + " " + LEVELS[level - 1], ready && !busy, new View.OnClickListener() {
+            @Override public void onClick(View v) { save("set", prefix + level, Boolean.toString(!levelOn)); }
+        }), tp);
+        return card;
+    }
+    /** − value +: the buttons in the stock style. */
+    private View stepper(String value, String who, boolean enabled, View.OnClickListener down, View.OnClickListener up, int button, int width) {
+        LinearLayout row = new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL);
+        Button minus = button("−", "Lower the " + who + " threshold", down), plus = button("+", "Raise the " + who + " threshold", up);
+        for (Button b : new Button[]{minus, plus}) { b.setTextSize(19); b.setPadding(0, 0, 0, 0); b.setMinWidth(0); b.setMinHeight(0); b.setMinimumWidth(0); b.setMinimumHeight(0); enable(b, enabled); }
+        TextView reading = text(value, 19, ink); reading.setGravity(Gravity.CENTER);
+        row.addView(minus, new LinearLayout.LayoutParams(dp(button), -1));
+        row.addView(reading, new LinearLayout.LayoutParams(dp(width), -1));
+        row.addView(plus, new LinearLayout.LayoutParams(dp(button), -1));
+        return row;
+    }
+    /** A switch: a pill with a round knob, accent when on. */
+    private View toggle(boolean on, boolean big, String label, boolean allowed, View.OnClickListener click) {
+        FrameLayout track = new FrameLayout(this);
+        GradientDrawable pill = new GradientDrawable(); pill.setCornerRadius(dp(15)); pill.setColor(on ? accent : (muted & 0x00ffffff) | 0x73000000);
+        track.setBackground(pill);
+        View knob = new View(this); GradientDrawable dot = new GradientDrawable(); dot.setShape(GradientDrawable.OVAL); dot.setColor(0xffffffff); knob.setBackground(dot);
+        int size = big ? 23 : 18;
+        FrameLayout.LayoutParams kp = new FrameLayout.LayoutParams(dp(size), dp(size), Gravity.CENTER_VERTICAL | (on ? Gravity.RIGHT : Gravity.LEFT)); kp.setMargins(dp(3), 0, dp(3), 0);
+        track.addView(knob, kp);
+        track.setContentDescription(label + ", " + (on ? "on" : "off")); track.setFocusable(true);
+        track.setEnabled(allowed); track.setAlpha(allowed ? 1f : .5f);
+        if (allowed) track.setOnClickListener(click);
+        return track;
+    }
+    private View units(final boolean heat, boolean f) {
+        LinearLayout box = new LinearLayout(this);
+        GradientDrawable frame = new GradientDrawable(); frame.setCornerRadius(dp(9)); frame.setStroke(Math.max(2, dp(1.3f)), line); box.setBackground(frame);
+        for (final boolean option : new boolean[]{true, false}) {
+            boolean chosen = option == f;
+            TextView t = text(option ? "°F" : "°C", 15, chosen ? 0xffffffff : ink); t.setGravity(Gravity.CENTER);
+            if (chosen) { GradientDrawable fill = new GradientDrawable(); fill.setCornerRadius(dp(9)); fill.setColor(accent); t.setBackground(fill); }
+            t.setContentDescription((option ? "Fahrenheit" : "Celsius") + (chosen ? ", selected" : ""));
+            t.setClickable(true); t.setFocusable(true); t.setEnabled(ready && !busy);
+            t.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { switchUnits(heat, option); } });
+            box.addView(t, new LinearLayout.LayoutParams(0, -1, 1));
+        }
+        return box;
+    }
+    private void explain(TweakInfo item) {
+        TextView body = text(item.help, 20, ink); body.setGravity(Gravity.TOP); body.setLineSpacing(dp(3), 1f); body.setPadding(dp(30), dp(12), dp(30), dp(12));
+        ScrollView scroll = new ScrollView(this); scroll.addView(body);
+        dialog("How " + item.title + " works", scroll).setPositiveButton("Close", null).show();
+    }
+    /** highlight: a started or waiting card's edge, 0 for none; then blue while switched on, else a plain line. */
+    private Drawable cardBackground(int highlight, boolean on, int tint) {
+        GradientDrawable d = new GradientDrawable(); d.setCornerRadius(dp(11));
+        int color = highlight != 0 ? highlight : on ? accent : line;
+        d.setStroke(Math.max(2, dp(1.3f)), color);
+        d.setColor(highlight != 0 || on ? (color & 0x00ffffff) | (tint << 24) : 0);
+        return d;
+    }
+    /** Greyed and faded while that level (or the tweak) is off. */
+    private static void show(ImageView v, Bitmap b, boolean on) {
+        if (b != null) v.setImageBitmap(b);
+        if (on) { v.setAlpha(1f); v.clearColorFilter(); return; }
+        ColorMatrix grey = new ColorMatrix(); grey.setSaturation(0);
+        v.setColorFilter(new ColorMatrixColorFilter(grey)); v.setAlpha(.3f);
+    }
+    /** The climate app's own picture, cropped to what it draws; null where this firmware has none. */
+    private Bitmap picture(String name) {
+        if (pictures.containsKey(name)) return pictures.get(name);
+        Bitmap out = null;
+        try {
+            int id = climate == null ? 0 : climate.getIdentifier(name, "drawable", CLIMATE);
+            Drawable d = id == 0 ? null : climate.getDrawable(id);
+            if (d instanceof BitmapDrawable) out = cropped(((BitmapDrawable) d).getBitmap());
+        } catch (Exception ignored) { }
+        pictures.put(name, out);
+        return out;
+    }
+    private static Bitmap cropped(Bitmap b) {
+        int w = b.getWidth(), h = b.getHeight(), left = w, top = h, right = -1, bottom = -1;
+        int[] row = new int[w];
+        for (int y = 0; y < h; y++) {
+            b.getPixels(row, 0, w, 0, y, w, 1);
+            for (int x = 0; x < w; x++) if ((row[x] >>> 24) > 8) { left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = y; }
+        }
+        return right < 0 ? b : Bitmap.createBitmap(b, left, top, right - left + 1, bottom - top + 1);
+    }
+    /** What the runtime started this drive (LIVE/<id>.started), when it's this boot's. */
+    private Properties started(String id) {
+        Properties p = new Properties();
+        try {
+            p.load(new java.io.StringReader(live.getProperty(id + ".started", "")));
+            if (!Platform.boot().equals(p.getProperty("boot"))) p.clear();
+        } catch (Exception e) { p.clear(); }
+        return p;
+    }
+    private String startedText(boolean heat, int readTenths, int thresholdTenths, Config config) {
+        boolean f = fahrenheit(config, heat);
+        return "Started (" + display(readTenths, f) + "°" + (heat ? " ≤ " : " ≥ ") + display(thresholdTenths, f) + "°)";
+    }
+    private static boolean fahrenheit(Config c, boolean heat) { return c.get(heat ? "units" : "ventUnits").equals("F"); }
+    private static String unit(Config c, boolean heat) { return fahrenheit(c, heat) ? "°F" : "°C"; }
+    /** Whole degrees in the unit shown, from tenths of a °C, and back. */
+    private static int display(int tenths, boolean f) { return (int) Math.round(f ? tenths / 10.0 * 9 / 5 + 32 : tenths / 10.0); }
+    private static int tenths(int degrees, boolean f) { return f ? (int) Math.round((degrees - 32) * 50 / 9.0) : degrees * 10; }
+    /** Config's −40.0…60.0 °C, in whole degrees of the unit shown. */
+    private static int[] range(boolean f) { return f ? new int[]{-40, 140} : new int[]{-40, 60}; }
+    /**
+     * One level's threshold a degree up or down; the seat's other levels move along to stay at least a
+     * degree apart (each stronger heat level colder, each stronger ventilation level warmer).
+     */
+    private void stepLevel(boolean heat, String prefix, int level, int delta) {
+        Config c = new Config(values); boolean f = fahrenheit(c, heat); int[] r = range(f);
+        int[] d = new int[3];
+        for (int i = 0; i < 3; i++) d[i] = display(c.number(prefix + (i + 1) + "At"), f);
+        int lo = r[0] + (heat ? 3 - level : level - 1), hi = r[1] - (heat ? level - 1 : 3 - level);
+        Config.spaced(d, level, Math.max(lo, Math.min(hi, d[level - 1] + delta)), heat ? -1 : 1);
+        String[] pairs = new String[6];
+        for (int i = 0; i < 3; i++) { pairs[2 * i] = prefix + (i + 1) + "At"; pairs[2 * i + 1] = Integer.toString(tenths(d[i], f)); }
+        saveAll(pairs);
+    }
+    private void stepWheel(int delta) {
+        Config c = new Config(values); boolean f = fahrenheit(c, true); int[] r = range(f);
+        int d = Math.max(r[0], Math.min(r[1], display(c.number("wheelAt"), f) + delta));
+        saveAll("wheelAt", Integer.toString(tenths(d, f)));
+    }
+    /**
+     * °F or °C, one setting for both pages and the car's own (General Settings › Units: the backend sends
+     * it on, so the climate and instrument cluster change too). Every threshold goes to a whole degree of
+     * the new unit, each seat spaced again from Low, so no two levels ever show the same temperature.
+     */
+    private void switchUnits(final boolean heat, final boolean f) {
+        Config c = new Config(values);
+        if (fahrenheit(c, true) == f && fahrenheit(c, false) == f) return;
+        // The car first, from here, so the cluster changes as quickly as from General Settings; the
+        // backend sends it too if this can't (it checks the car's unit before writing).
+        new Thread(new Runnable() { @Override public void run() {
+            try { if (!preview) Platform.setCarUnits(f ? "F" : "C"); } catch (Exception leftToBackend) { }
+        } }, "tweaks-units").start();
+        switchUnits(f);
+        main.removeCallbacks(saveFlush); flushEdits();
+    }
+    private void switchUnits(boolean f) {
+        Config c = new Config(values);
+        if (fahrenheit(c, true) == f && fahrenheit(c, false) == f) return;
+        List<String> pairs = new ArrayList<>(Arrays.asList("units", f ? "F" : "C", "ventUnits", f ? "F" : "C"));
+        for (String seat : new String[]{"driver", "passenger", "ventDriver", "ventPassenger"}) {
+            int[] d = new int[3];
+            for (int i = 0; i < 3; i++) d[i] = display(c.number(seat + (i + 1) + "At"), f);
+            Config.spaced(d, 1, d[0], seat.startsWith("vent") ? 1 : -1);
+            for (int i = 0; i < 3; i++) { pairs.add(seat + (i + 1) + "At"); pairs.add(Integer.toString(tenths(d[i], f))); }
+        }
+        pairs.add("wheelAt"); pairs.add(Integer.toString(tenths(display(c.number("wheelAt"), f), f)));
+        saveAll(pairs.toArray(new String[0]));
+    }
+    /** The car's unit was changed elsewhere (General Settings, or before this setting followed it): Tweaks follows. */
+    private void adoptCarUnits() {
+        String car = values.getProperty("carUnits");
+        if (car != null && ready && !busy && !edits.hasWork()) switchUnits(car.equals("F"));
+    }
+    /** Several settings in one save. */
+    private void saveAll(String... pairs) {
+        if (busy || !ready) return;
+        for (int i = 0; i < pairs.length; i += 2) edits.edit(pairs[i], pairs[i + 1]);
+        error = null;
+        // Rapid steps settle first: saved 3 s after the last one, or at once on leaving the tweak.
+        main.removeCallbacks(saveFlush); main.postDelayed(saveFlush, 3000);
+        render();
     }
     private void refresh() {
         if (preview) { busy = false; ready = true; checking = false; render(); return; }
@@ -1094,7 +1406,7 @@ public final class TweaksActivity extends Activity {
             Properties result = null; String failure = null;
             try { result = Backend.run("settings"); } catch (Exception e) { failure = e.getMessage(); }
             final Properties loaded = result; final String problem = failure;
-            main.post(new Runnable() { @Override public void run() { if (isFinishing()) return; if (loaded != null) edits.reset(loaded); error = problem; ready = loaded != null; busy = false; render(); } });
+            main.post(new Runnable() { @Override public void run() { if (isFinishing()) return; if (loaded != null) edits.reset(loaded); error = problem; ready = loaded != null; busy = false; render(); adoptCarUnits(); } });
             // Settings skips the firmware checks to open quickly; run them once afterwards so an
             // incompatible car sees why, and the report button, before trying a checkbox.
             if (result != null && !audited) {
@@ -1423,6 +1735,28 @@ public final class TweaksActivity extends Activity {
                 path.moveTo(cx - wing, tip - wing); path.lineTo(cx, tip); path.lineTo(cx + wing, tip - wing);
                 path.moveTo(cx - r * .42f, tray); path.lineTo(cx + r * .42f, tray);
                 canvas.drawPath(path, paint);
+            }
+            @Override public int getIntrinsicWidth() { return size; }
+            @Override public int getIntrinsicHeight() { return size; }
+            @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); }
+            @Override public void setColorFilter(ColorFilter filter) { paint.setColorFilter(filter); }
+            @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+        };
+    }
+    /** Four rounded squares, two by two, in the label's colour: the launcher's tiles. */
+    private Drawable tilesMark(final int color, final int size) {
+        return new Drawable() {
+            private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final RectF square = new RectF();
+            @Override public void draw(Canvas canvas) {
+                Rect b = getBounds(); float stroke = dp(2.5f), inset = stroke, gap = b.width() * .14f;
+                float side = (b.width() - 2 * inset - gap) / 2f, corner = side * .28f;
+                paint.setColor(color); paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(stroke);
+                for (int row = 0; row < 2; row++) for (int col = 0; col < 2; col++) {
+                    float left = b.left + inset + col * (side + gap), top = b.top + inset + row * (side + gap);
+                    square.set(left, top, left + side, top + side);
+                    canvas.drawRoundRect(square, corner, corner, paint);
+                }
             }
             @Override public int getIntrinsicWidth() { return size; }
             @Override public int getIntrinsicHeight() { return size; }

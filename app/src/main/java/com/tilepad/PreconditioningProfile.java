@@ -19,6 +19,11 @@ final class PreconditioningProfile {
     static final String IONIQ5_NEEV23_US_260903_SOFTWARE = "NEEV23.USA.0000.V016.010.260903";
     static final String IONIQ5_NEEV23_US_260903_FRAMEWORK_SHA256 = "c52e0825956880d627b32979022705a618200f059476c094d729133d1ff6a3be";
     static final String IONIQ5_NEEV23_US_260903_SERVICE_SHA256 = "bf17e682d1beb349ae8ef2acaae6d6e908fe42e88853d7145ee16b29bb4d9ec1";
+    // NEEV23 US 251120 (US 2024 Ioniq 5 SEL AWD), from upstream's cc5fdd18/00b2dda2: same device, its
+    // own framework files, captured on 2026-11-01.
+    static final String IONIQ5_NEEV23_US_251120_SOFTWARE = "NEEV23.USA.0000.V014.011.251120";
+    static final String IONIQ5_NEEV23_US_251120_FRAMEWORK_SHA256 = "adf81f0967b6ea400bea54b70ea0bba65bce98b10da19f9765ee8fe80efe17c1";
+    static final String IONIQ5_NEEV23_US_251120_SERVICE_SHA256 = "f6dd0c443217ac2f15437d9843f4cff53b63d9aa74e88b28ca0f934dd68d22ab";
     // NEEV US 260507 (US 2022 Ioniq 5): automotive.odex and automotive-service.odex
     // captured on 2026-10-27 are byte-identical to NEEV23 US, so it reuses those hashes.
     static final String IONIQ5_NEEV_US_DEVICE = "wp_daudioplus_neev_us";
@@ -40,6 +45,9 @@ final class PreconditioningProfile {
     // 260206's, so it reuses those hashes. Its device and software strings are its own.
     static final String IONIQ5_NEEV_CA_DEVICE = "wp_daudioplus_neev_ca";
     static final String IONIQ5_NEEV_CA_260206_SOFTWARE = "NEEV.CAN.0000.V015.011.260206";
+    // NEEV CA 260903 (Canada 2022 Ioniq 5), from upstream's d86b4406 (tested in the car): the porting
+    // kit report of 2026-12-03 found both framework files byte-identical to NEEV23 US 260903's.
+    static final String IONIQ5_NEEV_CA_260903_SOFTWARE = "NEEV.CAN.0000.V016.010.260903";
     // NEEV23SE US (the 2024 US Ioniq 5 Disney 100 special edition), Tilepad's own, not upstream: a
     // support log (issue 64, NEEV23SE.USA.0000.V015.012.260507) showed every gated file byte-identical
     // to NEEV23 US 260507's, so the car runs inspected code under its own device name. It has no
@@ -132,6 +140,9 @@ final class PreconditioningProfile {
             if (IONIQ5_NEEV23_US_240822_SOFTWARE.equals(software)
                 && IONIQ5_NEEV_US_240822_FRAMEWORK_SHA256.equals(frameworkHash)
                 && IONIQ5_NEEV_US_240822_SERVICE_SHA256.equals(serviceHash)) return true;
+            if (IONIQ5_NEEV23_US_251120_SOFTWARE.equals(software)
+                && IONIQ5_NEEV23_US_251120_FRAMEWORK_SHA256.equals(frameworkHash)
+                && IONIQ5_NEEV23_US_251120_SERVICE_SHA256.equals(serviceHash)) return true;
             return IONIQ5_NEEV23_US_SOFTWARE.equals(software) && IONIQ5_NEEV23_US_FRAMEWORK_SHA256.equals(frameworkHash)
                 && IONIQ5_NEEV23_US_SERVICE_SHA256.equals(serviceHash);
         }
@@ -146,6 +157,9 @@ final class PreconditioningProfile {
                 && IONIQ5_NEEV23_US_SERVICE_SHA256.equals(serviceHash);
         }
         if (IONIQ5_NEEV_CA_DEVICE.equals(device)) {
+            if (IONIQ5_NEEV_CA_260903_SOFTWARE.equals(software)
+                && IONIQ5_NEEV23_US_260903_FRAMEWORK_SHA256.equals(frameworkHash)
+                && IONIQ5_NEEV23_US_260903_SERVICE_SHA256.equals(serviceHash)) return true;
             return IONIQ5_NEEV_CA_260206_SOFTWARE.equals(software) && IONIQ5_NEEV23_US_260206_FRAMEWORK_SHA256.equals(frameworkHash)
                 && IONIQ5_NEEV23_US_260206_SERVICE_SHA256.equals(serviceHash);
         }

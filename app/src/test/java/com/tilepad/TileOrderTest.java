@@ -13,16 +13,23 @@ public class TileOrderTest {
     }
 
     @Test public void freshInstallHasEveryCoreTileInDefaultOrder() {
-        assertEquals("core:wifi core:adb core:precondition core:tweaks core:nemesis core:reboot core:add",
+        assertEquals("core:wifi core:adb core:precondition core:tweaks core:nemesis core:reboot core:chargeport core:heatdriver core:heatpassenger core:heatwheel core:ventdriver core:ventpassenger",
             ids(TileOrder.parse(null)));
         assertEquals(ids(TileOrder.parse(null)), ids(TileOrder.parse("garbage")));
+        // In their default squares: the system block on the left, seat heat on the right, vents on page two.
+        List<TileSpec> fresh = TileOrder.parse(null);
+        assertEquals(0, TileOrder.find(fresh, "core:adb").slot); assertEquals(1, TileOrder.find(fresh, "core:wifi").slot);
+        assertEquals(4, TileOrder.find(fresh, "core:heatwheel").slot); assertEquals(11, TileOrder.find(fresh, "core:heatpassenger").slot);
+        assertEquals(12, TileOrder.find(fresh, "core:ventdriver").slot); assertEquals(13, TileOrder.find(fresh, "core:ventpassenger").slot);
+        java.util.Set<Integer> squares = new java.util.HashSet<>();
+        for (TileSpec tile : fresh) assertTrue(tile.id, squares.add(tile.slot));
     }
 
     @Test public void roundTripKeepsOrderLabelsAndLauncherFlag() {
         List<TileSpec> tiles = TileOrder.add(TileOrder.parse(null),
             TileSpec.shortcut("com.mnsoft.navi/.NaviApp", true, "My\tnav\\map\nx"));
-        assertEquals("sc:com.mnsoft.navi/.NaviApp", tiles.get(6).id);
-        tiles = TileOrder.move(tiles, 6, 0);
+        assertEquals("sc:com.mnsoft.navi/.NaviApp", tiles.get(12).id);
+        tiles = TileOrder.move(tiles, 12, 0);
         List<TileSpec> back = TileOrder.parse(TileOrder.serialize(tiles));
         assertEquals(ids(tiles), ids(back));
         assertEquals("My\tnav\\map\nx", back.get(0).label);
@@ -30,52 +37,72 @@ public class TileOrderTest {
         assertEquals("com.mnsoft.navi/.NaviApp", back.get(0).component);
     }
 
-    @Test public void shortcutsGoBeforeTheAddTileWhereverItIs() {
-        List<TileSpec> tiles = TileOrder.move(TileOrder.parse(null), 6, 1); // Add moved to second
-        tiles = TileOrder.add(tiles, TileSpec.shortcut("a/.A", false, null));
-        assertEquals("sc:a/.A", tiles.get(1).id);
-        assertEquals(TileSpec.Kind.ADD, tiles.get(2).kind);
-        assertEquals(8, TileOrder.add(tiles, TileSpec.shortcut("a/.A", false, "dup")).size());
+    @Test public void slotsRoundTripAndALayoutFromBeforeSlotsIsUnplaced() {
+        List<TileSpec> tiles = TileOrder.withSlots(TileOrder.parse(null), java.util.Collections.singletonMap("core:wifi", 17));
+        List<TileSpec> back = TileOrder.parse(TileOrder.serialize(tiles));
+        assertEquals(17, TileOrder.find(back, "core:wifi").slot); assertEquals(0, TileOrder.find(back, "core:adb").slot);
+        for (TileSpec tile : TileOrder.parse("tiles/1\nWIFI\t\t0\t\nSHORTCUT\ta/.A\t1\tx\n")) assertEquals(-1, tile.slot);
+        assertEquals(-1, TileOrder.find(TileOrder.parse("tiles/2\nWIFI\t\t0\t\tjunk\n"), "core:wifi").slot);
+    }
+
+    @Test public void onlyShortcutsAndSystemTilesWithASettingCanBeRemovedOrHidden() {
+        assertTrue(TileSpec.shortcut("a/.A", false, null).removable());
+        assertTrue(TileSpec.core(TileSpec.Kind.WIFI).removable()); assertTrue(TileSpec.core(TileSpec.Kind.REBOOT).removable());
+        assertFalse(TileSpec.core(TileSpec.Kind.TWEAKS).removable()); assertFalse(TileSpec.core(TileSpec.Kind.ADD).removable());
+        for (TileSpec.Kind kind : TileSpec.CORE) assertNotEquals(TileSpec.Kind.ADD, kind);
+    }
+
+    @Test public void aNewShortcutKeepsTheSquareItWasPickedFrom() {
+        List<TileSpec> tiles = TileOrder.add(TileOrder.parse(null), TileSpec.shortcut("a/.A", false, null).withSlot(23));
+        assertEquals(23, TileOrder.find(tiles, "sc:a/.A").slot);
+        assertEquals(13, TileOrder.add(tiles, TileSpec.shortcut("a/.A", false, "dup").withSlot(5)).size());
+        assertEquals(23, TileOrder.find(TileOrder.parse(TileOrder.serialize(tiles)), "sc:a/.A").slot);
+    }
+
+    @Test public void theOldAddShortcutTileIsDropped() {
+        List<TileSpec> tiles = TileOrder.parse("tiles/2\nADD\t\t0\t\t4\nSHORTCUT\ta/.A\t1\t\t5\n");
+        assertEquals(0, countKind(tiles, TileSpec.Kind.ADD));
+        assertEquals(5, TileOrder.find(tiles, "sc:a/.A").slot);
     }
 
     @Test public void coreTilesCannotBeRemovedOrRenamed() {
         List<TileSpec> tiles = TileOrder.parse(null);
-        assertEquals(7, TileOrder.remove(tiles, "core:reboot").size());
+        assertEquals(12, TileOrder.remove(tiles, "core:reboot").size());
         assertNull(TileOrder.rename(tiles, "core:wifi", "Net").get(0).label);
         tiles = TileOrder.add(tiles, TileSpec.shortcut("a/.A", false, null));
         assertEquals("Mine", TileOrder.find(TileOrder.rename(tiles, "sc:a/.A", " Mine "), "sc:a/.A").label);
         assertNull(TileOrder.find(TileOrder.rename(tiles, "sc:a/.A", "  "), "sc:a/.A").label);
-        assertEquals(7, TileOrder.remove(tiles, "sc:a/.A").size());
+        assertEquals(12, TileOrder.remove(tiles, "sc:a/.A").size());
     }
 
     @Test public void missingCoreTilesComeBackAndDuplicatesAndJunkAreDropped() {
         String stored = "tiles/1\nSHORTCUT\ta/.A\t0\t\nREBOOT\t\t0\t\nSHORTCUT\ta/.A\t1\tx\nBOGUS\t\t0\t\n"
             + "SHORTCUT\tnoslash\t0\t\nWIFI\t\t0\n";
         List<TileSpec> tiles = TileOrder.parse(stored);
-        assertEquals("core:wifi core:adb core:precondition core:tweaks core:nemesis sc:a/.A core:add core:reboot", ids(tiles));
-        assertEquals("tiles/1\n", TileOrder.serialize(java.util.Collections.<TileSpec>emptyList()));
+        assertEquals("core:wifi core:adb core:precondition core:tweaks core:nemesis sc:a/.A core:chargeport core:heatdriver core:heatpassenger core:heatwheel core:ventdriver core:ventpassenger core:reboot", ids(tiles));
+        assertEquals("tiles/2\n", TileOrder.serialize(java.util.Collections.<TileSpec>emptyList()));
         for (TileSpec.Kind kind : TileSpec.CORE) assertEquals(1, countKind(tiles, kind));
     }
 
     @Test public void existingInstallsGetTheAdbTileBeforePreconditioning() {
         String stored = "tiles/1\nWIFI\t\t0\t\nPRECONDITION\t\t0\t\nNEMESIS\t\t0\t\nCAR_HOME\t\t0\t\n"
             + "REBOOT\t\t0\t\nADD\t\t0\t\n";
-        assertEquals("core:wifi core:adb core:precondition core:tweaks core:nemesis core:reboot core:add",
+        assertEquals("core:wifi core:adb core:precondition core:tweaks core:nemesis core:reboot core:chargeport core:heatdriver core:heatpassenger core:heatwheel core:ventdriver core:ventpassenger",
             ids(TileOrder.parse(stored)));
     }
 
     @Test public void reorderFollowsDragOrderAndKeepsUnknownTiles() {
         List<TileSpec> tiles = TileOrder.parse(null);
-        List<TileSpec> out = TileOrder.reorder(tiles, Arrays.asList("core:add", "core:wifi", "nope"));
-        assertEquals("core:add core:wifi core:adb core:precondition core:tweaks core:nemesis core:reboot", ids(out));
+        List<TileSpec> out = TileOrder.reorder(tiles, Arrays.asList("core:reboot", "core:wifi", "nope"));
+        assertEquals("core:reboot core:wifi core:adb core:precondition core:tweaks core:nemesis core:chargeport core:heatdriver core:heatpassenger core:heatwheel core:ventdriver core:ventpassenger", ids(out));
     }
 
     @Test public void existingCustomLayoutGetsTweaksAfterPreconditionWithoutLosingShortcuts() {
         String stored = "tiles/1\nADD\t\t0\t\nSHORTCUT\tx/.A\t1\tMine\nREBOOT\t\t0\t\n"
             + "WIFI\t\t0\t\nADB\t\t0\t\nNEMESIS\t\t0\t\nCAR_HOME\t\t0\t\nPRECONDITION\t\t0\t\n";
         List<TileSpec> tiles = TileOrder.parse(stored);
-        assertEquals("core:add sc:x/.A core:reboot core:wifi core:adb core:nemesis core:precondition core:tweaks", ids(tiles));
-        assertEquals("Mine", tiles.get(1).label);
+        assertEquals("sc:x/.A core:reboot core:wifi core:adb core:nemesis core:precondition core:chargeport core:heatdriver core:heatpassenger core:heatwheel core:ventdriver core:ventpassenger core:tweaks", ids(tiles));
+        assertEquals("Mine", tiles.get(0).label);
         assertEquals(tiles.size(), TileOrder.remove(tiles, "core:tweaks").size());
     }
 

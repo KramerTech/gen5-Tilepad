@@ -13,8 +13,6 @@ final class AdbTile extends StatusTile {
     void bind(AdbSnapshot s) {
         switch (s.state) {
             case ON: {
-                glyph.setColor(Ui.ACCENT);
-                spinner.setColor(Ui.ACCENT);
                 spinner.setSpinning(false);
                 setPill("On", Ui.GREEN);
                 show(headline, "Port " + s.port);
@@ -31,8 +29,6 @@ final class AdbTile extends StatusTile {
                 busy("Stopping", "Closing port", Ui.MUTED);
                 break;
             case ERROR:
-                glyph.setColor(Ui.RED);
-                spinner.setColor(Ui.RED);
                 spinner.setSpinning(false);
                 setPill("Error", Ui.RED);
                 show(headline, "Didn't switch");
@@ -42,8 +38,6 @@ final class AdbTile extends StatusTile {
                 setContentDescription("ADB error. " + s.detail);
                 break;
             case CHECKING:
-                glyph.setColor(Ui.MUTED);
-                spinner.setColor(Ui.MUTED);
                 spinner.setSpinning(true);
                 setPill(null, Ui.MUTED);
                 show(headline, "Checking…");
@@ -53,8 +47,6 @@ final class AdbTile extends StatusTile {
                 setContentDescription("ADB, checking");
                 break;
             default: // OFF
-                glyph.setColor(Ui.MUTED);
-                spinner.setColor(Ui.MUTED);
                 spinner.setSpinning(false);
                 setPill("Off", Ui.MUTED);
                 show(headline, "Port closed");
@@ -66,8 +58,6 @@ final class AdbTile extends StatusTile {
     }
 
     private void busy(String pill, String headlineText, int color) {
-        glyph.setColor(color);
-        spinner.setColor(color);
         spinner.setSpinning(true);
         setPill(pill, color);
         show(headline, headlineText);

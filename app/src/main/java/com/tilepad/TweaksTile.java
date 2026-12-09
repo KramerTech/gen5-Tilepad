@@ -16,7 +16,7 @@ final class TweaksTile extends StatusTile {
     void bind(TweaksSnapshot s) {
         boolean checking = s.enabled < 0 && s.problem == null;
         int color = s.problem != null ? Ui.AMBER : s.on() ? Ui.ACCENT : Ui.MUTED;
-        glyph.setColor(color); spinner.setColor(color); spinner.setSpinning(checking);
+        spinner.setSpinning(checking);
         setPill(checking ? null : s.problem != null ? "Error" : s.on() ? "On" : "Off", s.on() ? Ui.GREEN : color);
         // The pill says on or off; the headline and detail give the counts.
         show(headline, checking ? "Checking…" : s.problem != null ? "Unavailable"

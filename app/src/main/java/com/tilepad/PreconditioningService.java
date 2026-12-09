@@ -21,13 +21,31 @@ public final class PreconditioningService extends Service {
     private HandlerThread thread;
     private Handler worker;
     private PreconditioningController controller;
-    private VehiclePort vehicle;
+    private volatile VehiclePort vehicle;
+    /** While Tilepad is on screen the battery is read every 10 s, on its own thread: a read can block. */
+    private static final long BATTERY_POLL_MS = 10 * 1000L;
+    private HandlerThread batteryThread;
+    private Handler batteryReader;
+    private volatile BatteryStatus battery = BatteryStatus.NONE;
+    /** The last reading and the session's first, kept on the worker. */
+    private Integer lastC, sessionStartC;
+    private long lastAt, sessionStartAt;
     private SharedPreferences journal;
     private volatile PreconditioningSnapshot snapshot = PreconditioningSnapshot.checking();
     private boolean bound, foreground;
     final class LocalBinder extends Binder {
         PreconditioningSnapshot snapshot() { return snapshot; }
+        BatteryStatus battery() { return battery; }
     }
+    private final Runnable readBattery = new Runnable() {
+        @Override public void run() {
+            VehiclePort port = vehicle;
+            final Integer celsius = port == null ? null : port.readMinimumBatteryTemperatureC();
+            final long at = SystemClock.elapsedRealtime();
+            worker.post(new Runnable() { @Override public void run() { onBattery(celsius, at); } });
+            batteryReader.postDelayed(this, port == null ? 1000 : BATTERY_POLL_MS);
+        }
+    };
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             controller.refresh(SystemClock.elapsedRealtime()); publish();
@@ -40,6 +58,8 @@ public final class PreconditioningService extends Service {
         journal = getSharedPreferences("tilepad_preconditioning", MODE_PRIVATE);
         thread = new HandlerThread("tilepad-vehicle"); thread.start();
         worker = new Handler(thread.getLooper());
+        batteryThread = new HandlerThread("tilepad-battery"); batteryThread.start();
+        batteryReader = new Handler(batteryThread.getLooper());
         worker.post(new Runnable() { @Override public void run() {
             vehicle = VehicleClientFactory.create();
             controller = new PreconditioningController(vehicle,
@@ -57,10 +77,12 @@ public final class PreconditioningService extends Service {
     }
     private final Runnable attach = new Runnable() { @Override public void run() {
         bound = true; worker.removeCallbacks(tick); tick.run();
+        batteryReader.removeCallbacks(readBattery); batteryReader.post(readBattery);
     } };
     @Override public IBinder onBind(Intent intent) { worker.post(attach); return binder; }
     @Override public void onRebind(Intent intent) { worker.post(attach); }
     @Override public boolean onUnbind(Intent intent) {
+        batteryReader.removeCallbacks(readBattery);
         worker.post(new Runnable() { @Override public void run() {
             bound = false;
             if (!snapshot.requested) { worker.removeCallbacks(tick); stopSelf(); }
@@ -79,6 +101,7 @@ public final class PreconditioningService extends Service {
                     // The optional bounded read may take time; recheck eligibility before Start.
                     controller.refresh(SystemClock.elapsedRealtime());
                     controller.start(SystemClock.elapsedRealtime(), minimum);
+                    publish(); onBattery(minimum, SystemClock.elapsedRealtime());
                 }
             }
             else if (START_ANYWAY.equals(intent.getAction())) {
@@ -94,8 +117,22 @@ public final class PreconditioningService extends Service {
         } });
         return START_NOT_STICKY;
     }
+    /** A battery reading (null when the car didn't answer): the tile's temperature, and a session's start. */
+    private void onBattery(Integer celsius, long at) {
+        if (celsius != null) { lastC = celsius; lastAt = at; }
+        // Progress counts from when the car starts heating (BatteryStatus.startC), not from Start.
+        if (snapshot.requested && snapshot.indicator == 1 && sessionStartC == null && celsius != null) { sessionStartC = celsius; sessionStartAt = at; }
+        publishBattery();
+    }
+    private void publishBattery() {
+        if (!snapshot.requested) sessionStartC = null;
+        VehiclePort port = vehicle;
+        battery = new BatteryStatus(lastC, lastAt,
+            port == null ? BatteryTemperature.EXPECTED_HEATING_THRESHOLD_C : port.warmThresholdC(), sessionStartC, sessionStartAt);
+    }
     private void publish() {
         snapshot = controller.snapshot(SystemClock.elapsedRealtime());
+        publishBattery();
         if (snapshot.requested) {
             promote(snapshot.title() + " · " + snapshot.elapsed());
         } else if (foreground) { stopForeground(true); foreground = false; }
@@ -113,6 +150,8 @@ public final class PreconditioningService extends Service {
     }
     @Override public void onDestroy() {
         if (worker != null) worker.removeCallbacksAndMessages(null);
+        if (batteryReader != null) batteryReader.removeCallbacksAndMessages(null);
+        if (batteryThread != null) batteryThread.quitSafely();
         // Retain the ownership journal after unexpected destruction. Recovery attempts
         // cancellation, never Start. Do not claim cancellation from onDestroy alone.
         if (thread != null) thread.quitSafely();

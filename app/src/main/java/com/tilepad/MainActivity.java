@@ -13,6 +13,11 @@ import android.content.pm.ActivityInfo;
 import android.content.pm.FeatureInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.content.res.Configuration;
+import android.content.res.Resources;
+import android.graphics.ColorMatrix;
+import android.graphics.ColorMatrixColorFilter;
+import android.graphics.PorterDuff;
 import android.graphics.drawable.Drawable;
 import android.net.wifi.SupplicantState;
 import android.net.wifi.WifiInfo;
@@ -27,6 +32,7 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -34,8 +40,10 @@ import android.widget.Toast;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /** Grid launcher: square tiles, long-press to rearrange, steering-wheel star hold to open or close. */
@@ -68,6 +76,20 @@ public final class MainActivity extends Activity implements TileGrid.Listener, T
     /** A settings screen this opened is on top of it (see launch). */
     private boolean settingsOnTop;
     private TweaksTile tweaksTile;
+    /** The charge-port door tile, and whether the car is in Park (null: unknown, so the tile stays usable). */
+    private TileView chargeTile;
+    private Boolean inPark;
+    /** The heat and vent tiles this car has, their icons, and the seats as last read (or as a press left them). */
+    private ClimateTiles climate;
+    private ClimateTiles.State climateState;
+    private final Map<TileSpec.Kind, ImageView> climateIcons = new EnumMap<>(TileSpec.Kind.class);
+    /** Until then a press's result shows, while the car's reading catches up (a second or two). */
+    private long climateHeldUntil;
+    /** The equipment was read since the launcher came to the front. */
+    private boolean equipmentRead;
+    /** Vehicle Settings' night images: the warmer popup's seat and wheel icons. */
+    private Resources vehicleSettings;
+    private final java.util.concurrent.ExecutorService vehicleReads = java.util.concurrent.Executors.newSingleThreadExecutor();
     private TweaksSnapshot tweaks = TweaksSnapshot.checking();
     private boolean tweaksReading;
     private int tweaksEpoch;
@@ -90,6 +112,7 @@ public final class MainActivity extends Activity implements TileGrid.Listener, T
     private PreconditioningService.LocalBinder vehicleService;
     private boolean vehicleBound;
     private PreconditioningSnapshot preconditioning = PreconditioningSnapshot.checking();
+    private BatteryStatus battery = BatteryStatus.NONE;
     private PreconditioningSnapshot.State lastPreconState;
     /** The precondition popup, while it is the sheet on screen. */
     private StatusCard preconCard;
@@ -103,6 +126,7 @@ public final class MainActivity extends Activity implements TileGrid.Listener, T
         }
         @Override public void onServiceDisconnected(ComponentName name) {
             vehicleService = null;
+            battery = BatteryStatus.NONE;
             onPreconditioning(PreconditioningSnapshot.checking());
         }
     };
@@ -110,7 +134,7 @@ public final class MainActivity extends Activity implements TileGrid.Listener, T
         @Override public void run() {
             main.removeCallbacks(this);
             if (!resumed) return;
-            if (vehicleService != null) onPreconditioning(vehicleService.snapshot());
+            if (vehicleService != null) { battery = vehicleService.battery(); onPreconditioning(vehicleService.snapshot()); }
             else if (preconCard != null) renderPreconCard();
             main.postDelayed(this, 1000);
         }
@@ -121,6 +145,45 @@ public final class MainActivity extends Activity implements TileGrid.Listener, T
             if (!resumed) return;
             refreshConnection();
             main.postDelayed(this, 3000);
+        }
+    };
+    /**
+     * Every 1.5 s off the main thread: Park for the charge-port tile, the seats' equipment once, and the
+     * seats' states while heat or vent tiles show.
+     */
+    private final Runnable vehicleTick = new Runnable() {
+        @Override public void run() {
+            main.removeCallbacks(this);
+            if (!resumed || preview) return;
+            final boolean park = chargeTile != null, equipment = !equipmentRead, seats = equipment || !climateIcons.isEmpty();
+            // The car's °F/°C, for the Precondition tile's battery temperature.
+            final boolean units = preconTile != null;
+            if (!park && !seats && !units) return;
+            vehicleReads.execute(new Runnable() { @Override public void run() {
+                final Boolean parked = park ? Vehicle.inPark() : null;
+                final int[] options = equipment ? Vehicle.options() : null;
+                final ClimateTiles.State state = seats ? Vehicle.states() : null;
+                final Boolean fahrenheit = units ? Vehicle.fahrenheit() : null;
+                main.post(new Runnable() { @Override public void run() {
+                    if (isFinishing()) return;
+                    if (state != null && SystemClock.uptimeMillis() >= climateHeldUntil) climateState = state;
+                    if (options != null) {
+                        equipmentRead = true;
+                        ClimateTiles read = ClimateTiles.of(options);
+                        if (!read.save().equals(climate.save())) {
+                            climate = read; prefs.edit().putString("climateOptions", read.save()).apply();
+                            rebuildTiles();
+                        }
+                    }
+                    if (park) inPark = parked;
+                    if (fahrenheit != null && fahrenheit != prefs.getBoolean("fahrenheit", true)) {
+                        prefs.edit().putBoolean("fahrenheit", fahrenheit).apply();
+                        bindPrecon();
+                    }
+                    renderClimate();
+                } });
+            } });
+            main.postDelayed(this, 1500);
         }
     };
     private final Runnable adbTick = new Runnable() {
@@ -144,6 +207,8 @@ public final class MainActivity extends Activity implements TileGrid.Listener, T
         support = preview ? TileSupport.all() : TileSupport.of(systemFeatures(), VehicleClientFactory.simulated());
         prefs = getSharedPreferences("tilepad", MODE_PRIVATE);
         specs = TileOrder.parse(prefs.getString("tiles", null));
+        climate = preview ? ClimateTiles.all() : ClimateTiles.parse(prefs.getString("climateOptions", ""));
+        if (preview) climateState = new ClimateTiles.State(7, 2, true);
 
         root = new FrameLayout(this);
         root.setBackgroundColor(Ui.BG);
@@ -211,6 +276,8 @@ public final class MainActivity extends Activity implements TileGrid.Listener, T
         refreshAvailability();
         if (support.precondition) preconTick.run();
         adbTick.run();
+        equipmentRead = false;
+        vehicleTick.run();
         refreshTweaks();
     }
 
@@ -222,12 +289,14 @@ public final class MainActivity extends Activity implements TileGrid.Listener, T
         main.removeCallbacks(connectionTick);
         main.removeCallbacks(preconTick);
         main.removeCallbacks(adbTick);
+        main.removeCallbacks(vehicleTick);
         if (receiverRegistered) { unregisterReceiver(wifiChanges); receiverRegistered = false; }
         super.onPause();
     }
 
     @Override protected void onDestroy() {
         main.removeCallbacksAndMessages(null);
+        vehicleReads.shutdownNow();
         super.onDestroy();
     }
 
@@ -254,9 +323,14 @@ public final class MainActivity extends Activity implements TileGrid.Listener, T
         preconTile = null;
         adbTile = null;
         tweaksTile = null;
+        chargeTile = null;
+        climateIcons.clear();
         List<TileView> views = new ArrayList<>();
-        // Unsupported core tiles stay in the saved order, just not on the grid.
-        for (TileSpec spec : specs) if (support.shows(spec.kind)) views.add(createTile(spec));
+        // Unsupported core tiles, and system tiles hidden in Tweaks › System Tiles, stay in the saved list, just not on the grid.
+        Set<String> hidden = hiddenTiles();
+        for (TileSpec spec : specs)
+            if (support.shows(spec.kind) && climate.shows(spec.kind) && (spec.kind.tileKey == null || !hidden.contains(spec.kind.tileKey)))
+                views.add(createTile(spec));
         grid.setTiles(views);
         refreshAvailability();
     }
@@ -275,7 +349,7 @@ public final class MainActivity extends Activity implements TileGrid.Listener, T
                 break;
             case PRECONDITION:
                 tile = preconTile = new PreconTile(ui, spec, this);
-                preconTile.bind(preconditioning);
+                bindPrecon();
                 break;
             case TWEAKS:
                 tile = tweaksTile = new TweaksTile(ui, spec, this);
@@ -287,9 +361,16 @@ public final class MainActivity extends Activity implements TileGrid.Listener, T
             case REBOOT:
                 tile = TileView.simple(ui, spec, this, TileView.chip(ui, Glyph.Kind.REBOOT, Ui.RED), 80, "Reboot Head Unit");
                 break;
-            case ADD: {
-                tile = TileView.simple(ui, spec, this, ui.glyph(Glyph.Kind.PLUS, Ui.MUTED, 56), 56, "Add shortcut");
-                ((TextView) tile.findViewWithTag("label")).setTextColor(Ui.MUTED);
+            case CHARGE_PORT:
+                tile = chargeTile = TileView.simple(ui, spec, this, TileView.chip(ui, Glyph.Kind.PLUG, Ui.ACCENT), 80, "Open Charge Port Door");
+                break;
+            case HEAT_DRIVER: case HEAT_PASSENGER: case HEAT_WHEEL: case VENT_DRIVER: case VENT_PASSENGER: {
+                ImageView icon = new ImageView(this);
+                icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                climateIcons.put(spec.kind, icon);
+                // The seat icons are the popup's, a seat beside its level, so twice as wide as tall.
+                tile = TileView.simple(ui, spec, this, icon, spec.kind == TileSpec.Kind.HEAT_WHEEL ? 80 : 132, 80, climateLabel(spec.kind));
+                showClimate(spec.kind);
                 break;
             }
             default:
@@ -323,6 +404,16 @@ public final class MainActivity extends Activity implements TileGrid.Listener, T
             Intent intent = intentFor(tile.spec);
             tile.setAvailable(intent == null || preview || canStart(intent));
         }
+        refreshVehicleTiles();
+    }
+
+    /** The tiles the vehicle poll greys out: Charge Port outside Park, heat and vent while the car doesn't report them. */
+    private void refreshVehicleTiles() {
+        if (grid == null) return;
+        // Park that can't be read here leaves the tile usable: the command checks it then.
+        if (chargeTile != null && !preview) chargeTile.setAvailable(inPark != Boolean.FALSE);
+        for (TileView tile : grid.tiles())
+            if (ClimateTiles.isClimate(tile.spec.kind)) tile.setAvailable(ClimateTiles.level(tile.spec.kind, climateState) >= 0);
     }
 
     private void onTileTap(TileView tile) {
@@ -335,7 +426,8 @@ public final class MainActivity extends Activity implements TileGrid.Listener, T
             case ADB: onAdbTap(); return;
             case PRECONDITION: onPreconTap(); return;
             case REBOOT: confirmReboot(); return;
-            case ADD: openAddPage(); return;
+            case CHARGE_PORT: openChargePort(); return;
+            case HEAT_DRIVER: case HEAT_PASSENGER: case HEAT_WHEEL: case VENT_DRIVER: case VENT_PASSENGER: onClimateTap(spec.kind); return;
             default:
                 Intent intent = intentFor(spec);
                 if (intent != null) launch(intent, titleOf(tile), tile.spec.kind != TileSpec.Kind.SHORTCUT);
@@ -358,11 +450,107 @@ public final class MainActivity extends Activity implements TileGrid.Listener, T
         }
     }
 
+    // ---- seat heat and ventilation, steering-wheel heat ----
+
+    private static String climateLabel(TileSpec.Kind kind) {
+        switch (kind) {
+            case HEAT_DRIVER: return "Driver Seat Heat";
+            case HEAT_PASSENGER: return "Passenger Seat Heat";
+            case HEAT_WHEEL: return "Steering Wheel Heat";
+            case VENT_DRIVER: return "Driver Seat Vent";
+            default: return "Passenger Seat Vent";
+        }
+    }
+
+    /** Like the warmer popup's buttons: the strongest level, then each weaker one, then off. */
+    private void onClimateTap(final TileSpec.Kind kind) {
+        int shown = ClimateTiles.level(kind, climateState);
+        if (shown < 0 && !preview) { toast("The car isn't reporting this right now. Try again with the car on."); return; }
+        final int level = climate.next(kind, shown);
+        climateState = ClimateTiles.after(kind, level, climateState);
+        climateHeldUntil = SystemClock.uptimeMillis() + 3000;
+        renderClimate();
+        if (preview) return;
+        vehicleReads.execute(new Runnable() { @Override public void run() {
+            // The wheel button toggles, as the car's own does.
+            boolean sent = kind == TileSpec.Kind.HEAT_WHEEL ? Vehicle.pressWheel()
+                : Vehicle.seat(ClimateTiles.driver(kind), com.tilepad.tweakcore.SeatClimate.request(level, ClimateTiles.vent(kind)));
+            if (!sent) main.post(new Runnable() { @Override public void run() {
+                climateHeldUntil = 0;
+                toast("The car didn't take that request.");
+            } });
+        } });
+    }
+
+    private void renderClimate() {
+        for (TileSpec.Kind kind : climateIcons.keySet()) showClimate(kind);
+        refreshVehicleTiles();
+    }
+
+    /** The popup's own icon for what the tile shows: a seat with its level (or OFF), or the wheel, orange while it heats. */
+    private void showClimate(TileSpec.Kind kind) {
+        ImageView icon = climateIcons.get(kind);
+        if (icon == null) return;
+        int level = ClimateTiles.level(kind, climateState);
+        if (kind == TileSpec.Kind.HEAT_WHEEL) {
+            icon.setImageDrawable(stockIcon("clm_ic_sw_heat_nor"));
+            if (level == 1) { icon.setColorFilter(0xffff8c28, PorterDuff.Mode.SRC_IN); icon.setAlpha(1f); }
+            else { ColorMatrix grey = new ColorMatrix(); grey.setSaturation(0); icon.setColorFilter(new ColorMatrixColorFilter(grey)); icon.setAlpha(.6f); }
+        } else {
+            String side = ClimateTiles.driver(kind) ? "l" : "r";
+            icon.setImageDrawable(stockIcon(level > 0 ? "set_ic_" + (ClimateTiles.vent(kind) ? "vent" : "heat") + "_" + side + "_0" + level : "set_ic_heat_" + side + "_off"));
+        }
+        String[] names = {"off", "low", "medium", "high"};
+        icon.setContentDescription(climateLabel(kind) + ", " + (level < 0 ? "unknown" : kind == TileSpec.Kind.HEAT_WHEEL ? (level == 1 ? "on" : "off") : names[level]));
+    }
+
+    private Drawable stockIcon(String name) {
+        try {
+            if (vehicleSettings == null) {
+                // Night images: the launcher is always dark.
+                Resources r = getPackageManager().getResourcesForApplication("com.android.vehiclesettings");
+                Configuration c = new Configuration(r.getConfiguration());
+                c.uiMode = (c.uiMode & ~Configuration.UI_MODE_NIGHT_MASK) | Configuration.UI_MODE_NIGHT_YES;
+                vehicleSettings = new Resources(r.getAssets(), r.getDisplayMetrics(), c);
+            }
+            int id = vehicleSettings.getIdentifier(name, "drawable", "com.android.vehiclesettings");
+            return id == 0 ? null : vehicleSettings.getDrawable(id);
+        } catch (Exception e) { return null; }
+    }
+
+    // ---- charge-port door ----
+
+    private void openChargePort() {
+        if (inPark == Boolean.FALSE) {
+            showMessage(Glyph.Kind.ALERT, Ui.AMBER, "Shift into Park", "The charge port door only opens while the car is in Park.");
+            return;
+        }
+        if (preview) { toast("Opening the charge port door"); return; }
+        if (!RootShell.available()) {
+            showMessage(Glyph.Kind.ALERT, Ui.AMBER, "Charge port unavailable", "Opening the charge port door needs NEMESIS, which isn't installed on this head unit.");
+            return;
+        }
+        toast("Opening the charge port door");
+        new Thread(new Runnable() {
+            @Override public void run() {
+                final RootShell.Result result = RootShell.run("sh /data/nemesis/apps/tilepad/bin/tweaks.sh chargeport open");
+                if (result.code == 0) return;
+                main.post(new Runnable() { @Override public void run() {
+                    if (isFinishing()) return;
+                    String why = result.output.isEmpty() ? "The command exited with code " + result.code + "." : result.output.replaceFirst("^Tweaks: ", "");
+                    showMessage(Glyph.Kind.ALERT, Ui.RED, "Couldn't open the charge port door", why);
+                } });
+            }
+        }, "tilepad-charge-port").start();
+    }
+
     private String titleOf(TileView tile) {
         switch (tile.spec.kind) {
             case TWEAKS: return "Tweaks and Settings";
             case WIFI: return "Wi-Fi settings";
             case NEMESIS: return "Nemesis Manager";
+            case REBOOT: return "Reboot Head Unit";
+            case CHARGE_PORT: return "Open Charge Port Door";
             default: return shortcutLabel(tile.spec);
         }
     }
@@ -438,14 +626,61 @@ public final class MainActivity extends Activity implements TileGrid.Listener, T
         if (editing) grid.setKnobIndex(-1);
     }
 
-    @Override public void onOrderChanged(List<TileView> order) {
-        List<String> ids = new ArrayList<>();
-        for (TileView tile : order) ids.add(tile.spec.id);
-        specs = TileOrder.reorder(specs, ids);
+    @Override public void onSlotsChanged(Map<String, Integer> slots) {
+        specs = TileOrder.withSlots(specs, slots);
         saveTiles();
     }
 
+    @Override public void onAdd(int slot) { openAddPage(slot); }
+
+    // ---- system tiles shown or hidden (Tweaks › System Tiles) ----
+
+    /** The system tiles hidden, by setting key: the last Tweaks summary's answer, kept across starts. */
+    private Set<String> hiddenTiles() {
+        String saved = prefs.getString("hiddenTiles", "");
+        return new HashSet<>(Arrays.asList(saved.isEmpty() ? new String[0] : saved.split(",")));
+    }
+
+    /**
+     * A newer answer from Tweaks: a tile just hidden there gives up its square (it gets a free one when
+     * it's shown again), and the grid shows the change unless a tile is being moved.
+     */
+    private void applyHiddenTiles(Set<String> hidden) {
+        Set<String> before = hiddenTiles();
+        if (hidden == null || hidden.equals(before)) return;
+        for (int i = 0; i < specs.size(); i++) {
+            TileSpec spec = specs.get(i);
+            if (spec.kind.tileKey != null && hidden.contains(spec.kind.tileKey) && !before.contains(spec.kind.tileKey)) specs.set(i, spec.withSlot(-1));
+        }
+        StringBuilder saved = new StringBuilder();
+        for (String key : hidden) saved.append(saved.length() == 0 ? "" : ",").append(key);
+        prefs.edit().putString("hiddenTiles", saved.toString()).apply();
+        saveTiles();
+        if (!grid.isEditing()) rebuildTiles();
+    }
+
+    /** The minus badge on a system tile: hidden here at once, and in Tweaks › System Tiles. */
+    private void hideSystemTile(TileView tile) {
+        final String key = tile.spec.kind.tileKey;
+        Set<String> hidden = hiddenTiles(); hidden.add(key);
+        StringBuilder saved = new StringBuilder();
+        for (String k : hidden) saved.append(saved.length() == 0 ? "" : ",").append(k);
+        prefs.edit().putString("hiddenTiles", saved.toString()).apply();
+        specs = TileOrder.withSlots(specs, java.util.Collections.singletonMap(tile.spec.id, -1));
+        saveTiles();
+        rebuildTiles();
+        if (!preview && RootShell.available()) new Thread(new Runnable() {
+            @Override public void run() { RootShell.run("sh /data/nemesis/apps/tilepad/bin/tweaks.sh set " + key + " false"); }
+        }, "tilepad-hide-tile").start();
+        if (!prefs.getBoolean("hiddenTileNote", false)) {
+            prefs.edit().putBoolean("hiddenTileNote", true).apply();
+            showMessage(Glyph.Kind.CHECK, Ui.ACCENT, "Tile hidden",
+                "To show it again, open Tweaks and Settings and choose System Tiles. Every system tile can be turned back on there.");
+        } else toast("Hid " + titleOf(tile));
+    }
+
     @Override public void onRemove(TileView tile) {
+        if (tile.spec.isCore()) { hideSystemTile(tile); return; }
         String name = shortcutLabel(tile.spec);
         specs = TileOrder.remove(specs, tile.spec.id);
         saveTiles();
@@ -457,12 +692,12 @@ public final class MainActivity extends Activity implements TileGrid.Listener, T
 
     // ---- add shortcut ----
 
-    private void openAddPage() {
+    /** The list of screens, from an Add shortcut square in edit mode; the pick goes in that square and edit mode stays. */
+    private void openAddPage(final int slot) {
         if (addPage != null) return;
-        grid.setEditing(false);
         addPage = new AddShortcutPage(ui, new AddShortcutPage.Listener() {
             @Override public void onPick(AppCatalog.Entry entry, boolean launcher) {
-                specs = TileOrder.add(specs, TileSpec.shortcut(entry.key, launcher, null));
+                specs = TileOrder.add(specs, TileSpec.shortcut(entry.key, launcher, null).withSlot(slot));
                 saveTiles();
                 rebuildTiles();
                 closeAddPage();
@@ -631,17 +866,21 @@ public final class MainActivity extends Activity implements TileGrid.Listener, T
         startService(new Intent(this, PreconditioningService.class).setAction(action));
     }
 
+    /** The tile's temperatures follow the car's own °F/°C, as last read (vehicleTick). */
+    private void bindPrecon() {
+        if (preconTile != null) preconTile.bind(preconditioning, battery, SystemClock.elapsedRealtime(), prefs.getBoolean("fahrenheit", true));
+    }
+
     private void onPreconditioning(PreconditioningSnapshot s) {
         PreconditioningSnapshot.State previous = lastPreconState;
         preconditioning = s;
         lastPreconState = s.state;
-        if (preconTile != null) preconTile.bind(s);
+        bindPrecon();
         if (preconCard != null) renderPreconCard();
-        else if (previous == PreconditioningSnapshot.State.WAITING && s.state != previous
-            && (s.state == PreconditioningSnapshot.State.ACTIVE || s.state == PreconditioningSnapshot.State.ERROR)
+        else if (previous == PreconditioningSnapshot.State.WAITING && s.state == PreconditioningSnapshot.State.ERROR
             && !sheet.isShowing() && addPage == null) {
-            // The BMS answered while the popup was closed: pop up the result anyway.
-            showPreconCard(s.state == PreconditioningSnapshot.State.ACTIVE);
+            // The request failed while the popup was closed: say so. Activation needs no popup; the tile shows it.
+            showPreconCard(false);
         }
     }
 
@@ -710,6 +949,11 @@ public final class MainActivity extends Activity implements TileGrid.Listener, T
         boolean stopping = stopIssued && s.requested && (s.state == PreconditioningSnapshot.State.WAITING
             || s.state == PreconditioningSnapshot.State.ACTIVE || s.state == PreconditioningSnapshot.State.UNKNOWN
             || s.state == PreconditioningSnapshot.State.STOPPING);
+        // Start went through: the tile shows the wait from here, and Tap for info opens it in this popup.
+        if (preconAutoClose && !stopping && awaitingStartAt == 0 && s.state == PreconditioningSnapshot.State.WAITING) {
+            sheet.dismiss();
+            return;
+        }
 
         List<View> buttons;
         if (awaitingStartAt > 0) {
@@ -950,6 +1194,7 @@ public final class MainActivity extends Activity implements TileGrid.Listener, T
                         tweaks = snapshot;
                         if (tweaksTile != null) tweaksTile.bind(tweaks);
                         applyInsets();
+                        if (snapshot.problem == null) applyHiddenTiles(snapshot.hiddenTiles);
                     }
                 });
             }

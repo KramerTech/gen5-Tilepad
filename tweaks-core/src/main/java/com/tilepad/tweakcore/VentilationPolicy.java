@@ -16,14 +16,23 @@ public final class VentilationPolicy {
         if (tenths >= lowTenthsC) return 1;
         return 0;
     }
-    /** A start never both heats and ventilates a seat: with Automatic Heaters on and its threshold met, heating wins. */
-    public static boolean heatingWins(Config c, double temperature) {
-        return c.enabled("heaters") && HeaterPolicy.cold(temperature, c.number("threshold"));
+    /** A seat is never both heated and ventilated: with Automatic Heaters on and one of that seat's levels met, heating wins. */
+    public static boolean heatingWins(Config c, String seat, double temperature) {
+        return c.enabled("heaters") && HeaterPolicy.level(c, seat, temperature) > 0;
     }
-    /** The level this start ventilates the selected seats at, or 0 for none. */
-    public static int level(Config c, double temperature) {
-        if (heatingWins(c, temperature)) return 0;
-        return level(temperature, c.number("ventLow"), c.number("ventMedium"), c.number("ventHigh"));
+    /**
+     * The level a seat ("driver" or "passenger") is ventilated at: the strongest one switched on whose
+     * threshold the temperature is at or above (High, then Medium, then Low), or 0 for none.
+     */
+    public static int level(Config c, String seat, double temperature) {
+        if (heatingWins(c, seat, temperature)) return 0;
+        String key = "vent" + Character.toUpperCase(seat.charAt(0)) + seat.substring(1);
+        for (int level = 3; level >= 1; level--)
+            if (c.checked(key + level) && temperature * 10 >= c.number(key + level + "At")) return level;
+        return 0;
+    }
+    public static boolean any(Config c, String seat) {
+        return HeaterPolicy.any(c, "vent" + Character.toUpperCase(seat.charAt(0)) + seat.substring(1));
     }
     /** Verified USM request enum, sent with the seat heat requests: ventilation Low=3, Medium=4, High=5 (heat is 6..8). */
     public static int seatRequest(int level) {

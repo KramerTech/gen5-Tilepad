@@ -50,6 +50,16 @@ public final class Platform {
             return false;
         } catch (Exception e) { return true; }
     }
+    /** The car's own temperature unit (General Settings › Units): "F", "C", or null for anything else. */
+    public static String carUnits() throws Exception {
+        int unit = integer("com.hkmc.micom.usm", "com.hkmc.usm.IUSMService", vehicle().usm.unitGet);
+        return Firmware.Usm.units(unit, integer("com.hkmc.micom.system", "com.hkmc.micom.ISystemService", Firmware.Usm.CAN_DB_GENERATION));
+    }
+    /** Sets the car's own unit, as General Settings does: the head unit, climate and instrument cluster follow. */
+    public static void setCarUnits(String units) throws Exception {
+        command("com.hkmc.micom.usm", "com.hkmc.usm.IUSMService", vehicle().usm.unitSet,
+            units.equals("F") ? Firmware.Usm.FAHRENHEIT : Firmware.Usm.CELSIUS);
+    }
     /** Ignition from the BCM (ACC reads off): Driver Only, Automatic Heaters' passenger seat and projection. */
     public static boolean ignitionOn() throws Exception { return integer("com.hkmc.micom.bcm", "com.hkmc.bcm.IBCMService", 0x11) != 0; }
     public static String boot() throws IOException { return new String(Files.read(new File("/proc/sys/kernel/random/boot_id")), "UTF-8").trim(); }
@@ -141,6 +151,22 @@ public final class Platform {
     public static void initialize() throws Exception {
         if (!STATE.isDirectory() && !STATE.mkdirs()) throw new IOException("Cannot create tweak state");
         exec("chmod", "0700", STATE.getPath());
+    }
+    /**
+     * What a tweak started this drive, for Tweaks' cards: "<key>=<values>" lines in the readable status
+     * folder (LIVE/<id>.started), with the boot they belong to. A null key starts a new drive's record.
+     */
+    public static void started(String id, String key, String value) {
+        File file = new File(LIVE, id + ".started");
+        Properties p = new Properties();
+        try {
+            String boot = boot();
+            if (key != null && file.isFile()) p = Files.properties(file);
+            if (!boot.equals(p.getProperty("boot"))) { p = new Properties(); p.setProperty("boot", boot); }
+            if (key != null) p.setProperty(key, value);
+            Files.store(file, p);
+            LIVE.setReadable(true, false); LIVE.setExecutable(true, false); file.setReadable(true, false);
+        } catch (IOException e) { System.err.println("tweaks: " + e); }
     }
     public static void status(String id, String message) {
         try { Files.write(new File(STATE, "status-" + id), message.getBytes("UTF-8")); }

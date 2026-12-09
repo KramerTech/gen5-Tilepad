@@ -98,12 +98,13 @@ public class ServiceRebindTest {
   s.onBind(new Intent());Handler.drain();return s;}
  public static void main(String[] a)throws Exception{int passed=0;
   FakeVehicle car=new FakeVehicle(); PreconditioningService s=create(car);
-  check(bound(s)&&car.reads==1&&car.temperatureReads==0,"bind only refreshes status");
+  check(bound(s)&&car.reads==1&&car.temperatureReads==1,"bind refreshes status and reads the battery once");
+  Handler.advance(10_000); check(car.temperatureReads==2,"the battery is read every 10 s while Tilepad is on screen");passed++;
   s.onStartCommand(new Intent().setAction(PreconditioningService.START),0,1);Handler.drain();
-  check(car.starts==1&&requested(s)&&car.temperatureReads==1,"Start uses one temperature precheck");passed++;
+  check(car.starts==1&&requested(s)&&car.temperatureReads==3,"Start uses one temperature precheck");passed++;
   int beforeLeave=car.reads; unbind(s);
   check(!bound(s)&&s.stops==0,"session keeps the existing service alive");
-  Handler.advance(35_000); check(car.reads>beforeLeave&&car.temperatureReads==1,"status continues, no telemetry polling");passed++;
+  Handler.advance(35_000); check(car.reads>beforeLeave&&car.temperatureReads==3,"status continues, no telemetry polling off screen");passed++;
   int beforeReturn=car.reads;returnToApp(s);
   check(bound(s)&&car.reads>beforeReturn&&requested(s),"rebind immediately refreshes the existing session");passed++;
   FakeVehicle idle=new FakeVehicle(); PreconditioningService t=create(idle); unbind(t);
@@ -112,7 +113,7 @@ public class ServiceRebindTest {
   w.onStartCommand(new Intent().setAction(PreconditioningService.START),0,1);Handler.drain();
   check(warm.starts==0&&!requested(w),"warm advisory does not claim ownership");
   w.onStartCommand(new Intent().setAction(PreconditioningService.START),0,1);Handler.drain();
-  check(warm.starts==0&&warm.temperatureReads==1,"duplicate Start cannot override");
+  check(warm.starts==0&&warm.temperatureReads==2,"duplicate Start cannot override");
   w.onStartCommand(new Intent().setAction(PreconditioningService.START_ANYWAY),0,1);Handler.drain();
   check(warm.starts==1&&requested(w),"only explicit Start anyway requests conditioning");passed++;
   FakeVehicle changed=new FakeVehicle();changed.loseReady=true;PreconditioningService c=create(changed);
@@ -122,7 +123,7 @@ public class ServiceRebindTest {
  }
 }''')
 production = ROOT/'app/src/main/java/com/tilepad'
-names = ('PreconditioningService', 'PreconditioningController', 'PreconditioningSnapshot', 'VehiclePort',
+names = ('PreconditioningService', 'BatteryStatus', 'PreconditioningController', 'PreconditioningSnapshot', 'VehiclePort',
          'BatteryTemperature', 'PreconditioningProfile')
 sources = [str(p) for p in (work/'src').rglob('*.java')] + [str(production/f'{n}.java') for n in names]
 classes = work/'classes'; classes.mkdir()
