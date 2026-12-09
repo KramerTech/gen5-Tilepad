@@ -9,7 +9,7 @@ public final class DstController {
     private static final String NAME = "com.hkmc.micom.time", TOKEN = "com.hkmc.time.ITimePolicyService";
     private static File snapshot() { return new File(Platform.STATE, "dst-original.properties"); }
     public static long update(Config c, long now) throws Exception {
-        Platform.requireVehicle();
+        Platform.requireTweak("dst", c);
         if (now < 1577836800000L) throw new IOException("Waiting for an accurate clock (date is before 2020).");
         int offset = DstRules.baseOffsetMinutes(Platform.property("persist.sys.timezone"));
         boolean wanted = DstRules.active(now, offset, c.get("region"));

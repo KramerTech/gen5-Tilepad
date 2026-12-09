@@ -113,6 +113,8 @@ public final class MainActivity extends Activity implements TileGrid.Listener, T
     private boolean vehicleBound;
     private PreconditioningSnapshot preconditioning = PreconditioningSnapshot.checking();
     private BatteryStatus battery = BatteryStatus.NONE;
+    /** This firmware needs the driver's one-time go-ahead (PreconditioningGate): the tile says Configure. */
+    private boolean preconConfigure;
     private PreconditioningSnapshot.State lastPreconState;
     /** The precondition popup, while it is the sheet on screen. */
     private StatusCard preconCard;
@@ -232,6 +234,13 @@ public final class MainActivity extends Activity implements TileGrid.Listener, T
         sheet = new Sheet(ui, root, this);
         setContentView(root);
         rebuildTiles();
+        if (support.precondition && !preview) {
+            PreconditioningGate.setConsent(prefs.getString("preconConsent", ""));
+            vehicleReads.execute(new Runnable() { @Override public void run() {
+                final boolean configure = PreconditioningGate.status() == PreconditioningGate.Status.NEEDS_CONSENT;
+                main.post(new Runnable() { @Override public void run() { preconConfigure = configure; bindPrecon(); } });
+            } });
+        }
 
         final Context app = getApplicationContext();
         new Thread(new Runnable() {
@@ -781,6 +790,37 @@ public final class MainActivity extends Activity implements TileGrid.Listener, T
 
     // ---- messages and reboot ----
 
+    /**
+     * The one-time go-ahead for firmware whose preconditioning calls check out but whose status
+     * reports can't be confirmed (PreconditioningGate). Kept per firmware, so an update asks again.
+     */
+    private void showPreconConsent() {
+        StatusCard card = new StatusCard(ui);
+        card.set(Glyph.Kind.ALERT, Ui.AMBER, false, "Set up Battery Preconditioning",
+            "Tilepad hasn't been used with this car's software before. It checked the car's own files: the requests it sends to "
+                + "start and stop preconditioning are the same ones it sends on supported cars, but it couldn't confirm how this "
+                + "software reports the battery's status. If you go ahead, the tile might show the wrong status, or the car might "
+                + "not start preconditioning. The car still decides whether to heat the battery. If anything looks wrong, save a "
+                + "log from Tweaks and Settings › Support and report it on GitHub.", null);
+        List<View> buttons = card.setActions(new StatusCard.Action("Not Now", Ui.SURFACE, dismiss()),
+            new StatusCard.Action("Enable", Ui.ACCENT, new Runnable() {
+                @Override public void run() {
+                    sheet.dismiss();
+                    vehicleReads.execute(new Runnable() { @Override public void run() {
+                        final String fingerprint = PreconditioningGate.fingerprint();
+                        main.post(new Runnable() { @Override public void run() {
+                            prefs.edit().putString("preconConsent", fingerprint).apply();
+                            PreconditioningGate.setConsent(fingerprint);
+                            preconConfigure = false;
+                            bindPrecon();
+                        } });
+                    } });
+                }
+            }));
+        sheet.show(card, 680, null);
+        sheet.setTargets(buttons);
+    }
+
     private void showMessage(Glyph.Kind kind, int color, String title, String body) {
         StatusCard card = new StatusCard(ui);
         card.set(kind, color, false, title, body, null);
@@ -868,6 +908,7 @@ public final class MainActivity extends Activity implements TileGrid.Listener, T
 
     /** The tile's temperatures follow the car's own °F/°C, as last read (vehicleTick). */
     private void bindPrecon() {
+        if (preconTile != null && preconConfigure) { preconTile.bindConfigure(); return; }
         if (preconTile != null) preconTile.bind(preconditioning, battery, SystemClock.elapsedRealtime(), prefs.getBoolean("fahrenheit", true));
     }
 
@@ -885,6 +926,7 @@ public final class MainActivity extends Activity implements TileGrid.Listener, T
     }
 
     private void onPreconTap() {
+        if (preconConfigure) { showPreconConsent(); return; }
         switch (PreconPresenter.tap(preconditioning)) {
             case START:
                 send(PreconditioningService.START);

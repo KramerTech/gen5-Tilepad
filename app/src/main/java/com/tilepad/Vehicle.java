@@ -2,7 +2,9 @@ package com.tilepad;
 
 import android.os.IBinder;
 import android.os.Parcel;
+import com.tilepad.tweakcore.DexIndex;
 import com.tilepad.tweakcore.Firmware;
+import com.tilepad.tweakcore.VehicleNames;
 import com.tilepad.tweakcore.SeatClimate;
 import java.lang.reflect.Method;
 
@@ -21,11 +23,20 @@ final class Vehicle {
     private static boolean checked;
     private Vehicle() { }
 
-    /** This firmware's heater codes; null where Tilepad hasn't inspected it. Hashes the vehicle files once per process. */
+    /**
+     * This firmware's heater codes: a listed release's, or else looked up by name in automotive.odex
+     * (VehicleNames), which requires the tiles' other calls (Park, the charge door, the wheel) to hold
+     * too. Null when neither works. Hashes or reads the vehicle files once per process.
+     */
     static synchronized Firmware.Usm usm() {
         if (checked) return usm;
         try {
             usm = Firmware.usm(StockHashes.sha256("/system/framework/automotive.odex"), StockHashes.sha256("/system/framework/automotive-service.odex"));
+            if (usm == null && android.os.Build.VERSION.SDK_INT == 19) {
+                java.util.Map<String, DexIndex> files = new java.util.HashMap<>();
+                files.put("automotive", DexIndex.of(com.tilepad.tweakcore.Files.read(new java.io.File("/system/framework/automotive.odex"))));
+                usm = VehicleNames.usm(VehicleNames.of(files));
+            }
             checked = true;
         } catch (Exception e) { return null; } // e.g. not recorded yet this boot: asked again next time
         return usm;

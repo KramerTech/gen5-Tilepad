@@ -15,28 +15,14 @@ final class OemVehicleClient implements VehiclePort, PreconditioningProfile.Comm
     private IBinder hev, bcm;
     private volatile boolean firmwareChecked;
     private void connect(boolean requireIndicator) throws Exception {
-        if (!PreconditioningProfile.supportsDevice(Build.VERSION.SDK_INT, Build.DEVICE))
-            throw new IllegalStateException("Unsupported head-unit firmware");
         if (!firmwareChecked) {
-            // Build.PRODUCT is ro.product.name, not the collected ro.build.product.
-            String software = "";
-            if (PreconditioningProfile.EV6_DEVICE.equals(Build.DEVICE)
-                || PreconditioningProfile.IONIQ5_NEEV_US_DEVICE.equals(Build.DEVICE)
-                || PreconditioningProfile.IONIQ5_NEEV_CA_DEVICE.equals(Build.DEVICE)
-                || PreconditioningProfile.IONIQ6_CEEV_US_DEVICE.equals(Build.DEVICE)
-                || PreconditioningProfile.IONIQ5_NEEV_KR_DEVICE.equals(Build.DEVICE)
-                || PreconditioningProfile.EV6_CVEV_KR_DEVICE.equals(Build.DEVICE)
-                || PreconditioningProfile.EV6_CVEV_CA_DEVICE.equals(Build.DEVICE)
-                || PreconditioningProfile.IONIQ5_NEEV23_US_DEVICE.equals(Build.DEVICE)) {
-                Method property = Class.forName("android.os.SystemProperties").getMethod("get", String.class);
-                software = (String) property.invoke(null, "ro.build.product");
+            // A profiled firmware, one whose calls PreconditioningCheck finds unchanged, or one the
+            // driver enabled from the tile (PreconditioningGate).
+            switch (PreconditioningGate.status()) {
+                case ADMITTED: break;
+                case NEEDS_CONSENT: throw new IllegalStateException(PreconditioningGate.NEEDS_CONSENT_DETAIL);
+                default: throw new IllegalStateException(PreconditioningGate.INCOMPATIBLE_DETAIL);
             }
-            String automotive = "/system/framework/automotive.odex", service = "/system/framework/automotive-service.odex";
-            if (!PreconditioningProfile.matchesFirmware(Build.VERSION.SDK_INT, Build.DEVICE, software, StockHashes.sha256(automotive), StockHashes.sha256(service))
-                // A rebuild of inspected files, differing only in build time, runs the same code.
-                && !PreconditioningProfile.matchesInspectedCode(Build.VERSION.SDK_INT, Build.DEVICE,
-                    OdexCode.hash(automotive), OdexCode.hash(service)))
-                throw new IllegalStateException("Vehicle interface version differs from the inspected firmware");
             firmwareChecked = true;
         }
         Method get = Class.forName("android.os.ServiceManager").getMethod("getService", String.class);
@@ -48,9 +34,8 @@ final class OemVehicleClient implements VehiclePort, PreconditioningProfile.Comm
     }
     @Override public String unavailableReason() { return ""; }
     @Override public Integer readMinimumBatteryTemperatureC() {
-        // Every supported profile reads the cluster minimum, but only after read()
-        // has passed the exact firmware hashes.
-        if (!firmwareChecked) return null;
+        // Only once read() has passed the firmware gate, and only where the cluster's calls hold.
+        if (!firmwareChecked || !PreconditioningGate.clusterReadable()) return null;
         return ClusterBatteryTemperatureReader.read();
     }
     @Override public Reading read() throws Exception {

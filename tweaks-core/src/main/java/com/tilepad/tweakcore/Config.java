@@ -118,6 +118,12 @@ public final class Config {
     public int number(String key) { return Integer.parseInt(get(key)); }
     public boolean checked(String key) { return "true".equals(get(key)); }
     public void set(String key, String value) {
+        // The driver's go-ahead for a tweak on firmware Tilepad couldn't fully check (Platform.requireTweak).
+        if (key.startsWith("allow.") && isId(key.substring(6))) {
+            if (!value.matches("[0-9a-f:]*")) throw new IllegalArgumentException("Invalid go-ahead");
+            values.setProperty(key, value);
+            return;
+        }
         if (isId(key) || key.equals("driver") || key.equals("passenger") || key.equals("wheel") || key.equals("ventDriver") || key.equals("ventPassenger")
             || key.matches("(driver|passenger|ventDriver|ventPassenger)[123]") || isTileKey(key)) {
             if (!value.equals("true") && !value.equals("false")) throw new IllegalArgumentException("Expected on or off");
@@ -140,6 +146,9 @@ public final class Config {
         }
         values.setProperty(key, value);
     }
+    /** The tweaks that call the car's services, which Platform.requireTweak admits per firmware. */
+    public static final String[] VEHICLE_IDS = {"dst", "heaters", "ventilation", "tracks", "sync", "driveronly", "projection", "chargeaway"};
+    public static boolean isVehicleTweak(String id) { for (String v : VEHICLE_IDS) if (v.equals(id)) return true; return false; }
     public static boolean isId(String key) { for (String id : IDS) if (id.equals(key)) return true; return false; }
     public static final String[] HEATER_OPTIONS = {"threshold", "units", "driver", "wheel", "passenger", "driverLevel", "passengerLevel", "wheelAt",
         "driver1", "driver2", "driver3", "driver1At", "driver2At", "driver3At", "passenger1", "passenger2", "passenger3", "passenger1At", "passenger2At", "passenger3At"};

@@ -71,9 +71,12 @@ is the one set to HOME); the same goes for its action.
 
 Some tiles only appear if the car has the hardware for them. On a gas car there is no Precondition
 tile, and on a head unit without a Wi-Fi module there is no Wi-Fi tile. Preconditioning works on
-the US and Korean IONIQ 5 and EV6 and on the US IONIQ 6, on the firmware versions it has been
-checked against and on later builds of them with the same code. On other firmware the tile won't
-send commands.
+the US, Canadian and Korean IONIQ 5 and EV6 and on the US IONIQ 6, on the firmware versions it has
+been checked against. On other firmware, Tilepad checks the car's own software for the exact
+requests it sends, by name and number, and works the same way when they all match. If it can't
+confirm how that software reports the battery's status, the tile says **Configure**, and tapping
+it explains what's unconfirmed and asks once before turning preconditioning on. If the requests
+themselves don't match, the tile won't send commands.
 
 ## Tiles
 
@@ -269,8 +272,15 @@ they depend on it. Uninstall those first there, or use the USB uninstaller, whic
 Tilepad can work on any gen5W head unit. If something shows an error on your car, or a tweak is
 unavailable, submit a compatibility report (see below) so that support can be added.
 
-The tweaks check the car's exact firmware files, so they work on any car that runs a supported
-firmware image. The supported images are USA Hyundai `V012.010.240822`, `V014.010.250818`,
+On firmware Tilepad hasn't seen, the tweaks and vehicle tiles check the car's own software first:
+every request they send must be there under its usual name, and they work as usual when it all
+matches. The file tweaks (startup brief, Navigation Handle, Pop-Over, Track Swap) adapt themselves
+to each build the same way. Where the names can't confirm everything (Climate Sync and Driver Only
+on a car whose climate system hasn't been checked, or Charge-Away with an EV Settings app that
+hasn't), turning the tweak on asks first, with **Continue Anyway**. If a request isn't there, the
+tweak stays unavailable and a compatibility report helps add it.
+
+The firmware images checked by hand, and so listed by their exact files, are USA Hyundai `V012.010.240822`, `V014.010.250818`,
 `V014.011.251120`, `V015.012.260507` and `V016.010.260903`, Canadian Hyundai `V015.011.260206`, USA Kia
 `V015.012.260507` and `V016.010.260903`, Canadian Kia `V015.011.260206`, USA Hyundai `V015.012.260507 DN8`, USA Kia
 `V015.012.260507 KIA` (the `KIA.USA` image shared by the Niro EV and Sorento), and USA Hyundai
