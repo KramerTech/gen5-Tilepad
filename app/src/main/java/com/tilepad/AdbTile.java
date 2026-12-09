@@ -11,6 +11,7 @@ final class AdbTile extends StatusTile {
     }
 
     void bind(AdbSnapshot s) {
+        setIconOff(false);
         switch (s.state) {
             case ON: {
                 spinner.setSpinning(false);
@@ -48,6 +49,7 @@ final class AdbTile extends StatusTile {
                 break;
             default: // OFF
                 spinner.setSpinning(false);
+                setIconOff(true);
                 setPill("Off", Ui.MUTED);
                 show(headline, "Port closed");
                 headline.setTextColor(Ui.TEXT);

@@ -25,6 +25,7 @@ final class PreconTile extends StatusTile {
         // Like the other status tiles: the icon stays blue, and the large text is blue while something
         // is running (a request, or the car conditioning), white otherwise, red for an error.
         spinner.setSpinning(PreconPresenter.busy(s));
+        setIconOff(PreconPresenter.off(s));
         headline.setText(PreconPresenter.headline(s));
         int text = PreconPresenter.tone(s) == PreconPresenter.Tone.BAD ? Ui.RED : PreconPresenter.running(s) ? Ui.ACCENT : Ui.TEXT;
         headline.setTextColor(text);

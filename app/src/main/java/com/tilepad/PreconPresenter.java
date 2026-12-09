@@ -46,6 +46,11 @@ final class PreconPresenter {
         }
     }
 
+    /** Off: nothing requested and the car not conditioning, so the tile's icon fades. */
+    static boolean off(PreconditioningSnapshot s) {
+        return !running(s) && (s.state == PreconditioningSnapshot.State.IDLE || s.state == PreconditioningSnapshot.State.ENDED);
+    }
+
     /** A request of Tilepad's is out, or the car's own conditioning is on: the tile's text turns blue. */
     static boolean running(PreconditioningSnapshot s) { return s.requested || s.indicator == 1; }
 
