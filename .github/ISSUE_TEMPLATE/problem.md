@@ -1,8 +1,11 @@
 ---
 name: Something isn't working
-about: A tweak doesn't take effect, or something happens that shouldn't. Attach the support log from Tweaks > Support.
+about: A tweak doesn't take effect, or something happens that shouldn't. Attach the
+  support log from Tweaks > Support.
 title: "<what's wrong, in a few words>"
 labels: bug
+assignees: KramerTech
+
 ---
 
 **Car:** (make, model, model year, trim, region)

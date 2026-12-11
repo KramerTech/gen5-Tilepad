@@ -1,8 +1,11 @@
 ---
 name: Support my car's firmware
-about: A tweak shows a "Compatibility issue" on your car. Attach the compatibility log from the Tweaks app.
-title: "Compatibility: <car, model year, region>"
-labels: compatibility
+about: A tweak shows a "Compatibility issue" on your car. Attach the compatibility
+  log from the Tweaks app.
+title: 'Compatibility: <car, model year, region>'
+labels: bug
+assignees: KramerTech
+
 ---
 
 **Car:** (make, model, model year, region)
