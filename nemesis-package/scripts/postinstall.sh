@@ -9,7 +9,9 @@ fail() { log "postinstall: FAILED: $*"; exit 1; }
 [ -f "$DEX" ] && [ -f "$TWEAKSDEX" ] || fail "bundle must contain Tilepad.apk and Tweaks.apk"
 # Neither failure fails the install: the longstar service installs the apps when it next starts,
 # and 1.3's copies only matter until then.
+APPS_IN=0
 if install_apps; then
+    APPS_IN=1
     remove_old_system_files || log "postinstall: WARN: Tilepad 1.3's own APK copies are still in /system/app"
 else
     log "postinstall: WARN: the apps aren't installed yet; Tilepad installs them when it next starts"
@@ -45,5 +47,6 @@ if [ -f "$OLD_WIFI_RECORD" ]; then
         rm -f "$OLD_WIFI_RECORD"
     fi
 fi
-toast "Tilepad and Tweaks installed."
+# install_apps has already said why when they couldn't be installed.
+[ "$APPS_IN" = 1 ] && toast "Tilepad and Tweaks installed."
 exit 0
