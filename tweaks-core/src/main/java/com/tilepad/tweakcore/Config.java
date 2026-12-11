@@ -79,6 +79,49 @@ public final class Config {
         for (int i = level; i < 3; i++) t[i] = step < 0 ? Math.min(t[i], t[i - 1] + step) : Math.max(t[i], t[i - 1] + step);
         for (int i = level - 2; i >= 0; i--) t[i] = step < 0 ? Math.max(t[i], t[i + 1] - step) : Math.min(t[i], t[i + 1] - step);
     }
+    /**
+     * Keeps a seat's heat and ventilation apart, so no temperature both heats and ventilates it: Low
+     * heat (the warmest heat level) stays at least gap below Low ventilation (the coolest). The side
+     * moved last stays where it was put; the other moves out of its way, each of its levels only as far
+     * as it must, still gap apart. heat and vent are the seat's Low, Medium and High thresholds.
+     */
+    public static void apart(int[] heat, int[] vent, boolean heatMoved, int gap) {
+        if (vent[0] - heat[0] >= gap) return;
+        if (heatMoved) spaced(vent, 1, heat[0] + gap, gap);
+        else spaced(heat, 1, vent[0] - gap, -gap);
+    }
+    /**
+     * Sets level (1..3) of a seat's heat (heatSide) or ventilation to value, in whole degrees of one
+     * unit within lo…hi: that side's other levels move along to stay a degree apart (spaced). For a
+     * seat with both (coupled), the value is held where all six levels still fit and the other side
+     * moves out of its way (apart); otherwise the other side is left as it is.
+     */
+    public static void step(int[] heat, int[] vent, boolean heatSide, int level, int value, int lo, int hi, boolean coupled) {
+        int room = coupled ? 3 : 0;
+        int min = heatSide ? lo + 3 - level : lo + level - 1 + room, max = heatSide ? hi - (level - 1) - room : hi - 3 + level;
+        spaced(heatSide ? heat : vent, level, Math.max(min, Math.min(max, value)), heatSide ? -1 : 1);
+        if (!coupled) return;
+        apart(heat, vent, heatSide, 1);
+        for (int i = 0; i < 3; i++) { heat[i] = Math.max(lo, Math.min(hi, heat[i])); vent[i] = Math.max(lo, Math.min(hi, vent[i])); }
+    }
+    /**
+     * Puts a seat's levels, just rounded to whole degrees of another unit, back in order within lo…hi:
+     * each kind a degree apart again from Low, or back from the end of the range where its strongest
+     * level would pass it. For a seat with both (coupled), the ventilation then moves out of the heat's
+     * way (apart), and the heat moves down only where the ventilation has no room above it.
+     */
+    public static void fit(int[] heat, int[] vent, int lo, int hi, boolean coupled) {
+        fitKind(heat, lo, -1);
+        fitKind(vent, hi, 1);
+        if (!coupled) return;
+        apart(heat, vent, true, 1);
+        if (vent[2] > hi) { fitKind(vent, hi, 1); apart(heat, vent, false, 1); }
+    }
+    /** One kind's levels spaced from Low (step < 0 heat, > 0 ventilation), its strongest no further than end. */
+    private static void fitKind(int[] t, int end, int step) {
+        spaced(t, 1, t[0], step);
+        if (step < 0 ? t[2] < end : t[2] > end) spaced(t, 3, end, step);
+    }
     /** Seat keys: "driver" or "passenger" (heat), "ventDriver" or "ventPassenger". */
     public static String[] levelKeys(String seat) { return new String[]{seat + "1", seat + "2", seat + "3"}; }
     public static String[] levelThresholds(String seat) { return new String[]{seat + "1At", seat + "2At", seat + "3At"}; }
