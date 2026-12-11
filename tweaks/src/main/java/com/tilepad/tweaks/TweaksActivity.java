@@ -1339,17 +1339,32 @@ public final class TweaksActivity extends Activity {
     private static int[] range(boolean f) { return f ? new int[]{-40, 140} : new int[]{-40, 60}; }
     /**
      * One level's threshold a degree up or down; the seat's other levels move along to stay at least a
-     * degree apart (each stronger heat level colder, each stronger ventilation level warmer).
+     * degree apart (each stronger heat level colder, each stronger ventilation level warmer), and on a
+     * seat with both (coupled) the other kind moves out of the way when this one reaches it: heat moved
+     * up to its ventilation pushes the ventilation up, ventilation moved down to its heat pushes the heat
+     * down (Config.step).
      */
     private void stepLevel(boolean heat, String prefix, int level, int delta) {
         Config c = new Config(values); boolean f = fahrenheit(c, heat); int[] r = range(f);
-        int[] d = new int[3];
-        for (int i = 0; i < 3; i++) d[i] = display(c.number(prefix + (i + 1) + "At"), f);
-        int lo = r[0] + (heat ? 3 - level : level - 1), hi = r[1] - (heat ? level - 1 : 3 - level);
-        Config.spaced(d, level, Math.max(lo, Math.min(hi, d[level - 1] + delta)), heat ? -1 : 1);
-        String[] pairs = new String[6];
-        for (int i = 0; i < 3; i++) { pairs[2 * i] = prefix + (i + 1) + "At"; pairs[2 * i + 1] = Integer.toString(tenths(d[i], f)); }
-        saveAll(pairs);
+        String seat = heat ? prefix : Character.toLowerCase(prefix.charAt(4)) + prefix.substring(5);
+        String ventPrefix = "vent" + Character.toUpperCase(seat.charAt(0)) + seat.substring(1);
+        int[] h = new int[3], v = new int[3];
+        for (int i = 0; i < 3; i++) { h[i] = display(c.number(seat + (i + 1) + "At"), f); v[i] = display(c.number(ventPrefix + (i + 1) + "At"), f); }
+        int[] other = (heat ? v : h).clone();
+        Config.step(h, v, heat, level, (heat ? h : v)[level - 1] + delta, r[0], r[1], coupled(seat));
+        List<String> pairs = new ArrayList<>();
+        for (int i = 0; i < 3; i++) { pairs.add(prefix + (i + 1) + "At"); pairs.add(Integer.toString(tenths((heat ? h : v)[i], f))); }
+        // The other kind only when it had to move, so its own thresholds aren't rounded for nothing.
+        if (!Arrays.equals(other, heat ? v : h))
+            for (int i = 0; i < 3; i++) { pairs.add((heat ? ventPrefix : seat) + (i + 1) + "At"); pairs.add(Integer.toString(tenths((heat ? v : h)[i], f))); }
+        saveAll(pairs.toArray(new String[0]));
+    }
+    /**
+     * Whether a seat ("driver" or "passenger") has both heat and ventilation, as far as the car says:
+     * the pages show both kinds' levels for it (one it doesn't have says so instead), so they're kept apart.
+     */
+    private boolean coupled(String seat) {
+        return !"false".equals(audit.getProperty("fitted." + seat)) && !"false".equals(audit.getProperty("ventilated." + seat));
     }
     private void stepWheel(int delta) {
         Config c = new Config(values); boolean f = fahrenheit(c, true); int[] r = range(f);
@@ -1359,7 +1374,8 @@ public final class TweaksActivity extends Activity {
     /**
      * °F or °C, one setting for both pages and the car's own (General Settings › Units: the backend sends
      * it on, so the climate and instrument cluster change too). Every threshold goes to a whole degree of
-     * the new unit, each seat spaced again from Low, so no two levels ever show the same temperature.
+     * the new unit, each seat spaced again from Low, so no two levels ever show the same temperature,
+     * and on a seat with both, its ventilation kept a degree above its heat (Config.apart, heat staying put).
      */
     private void switchUnits(final boolean heat, final boolean f) {
         Config c = new Config(values);
@@ -1376,11 +1392,17 @@ public final class TweaksActivity extends Activity {
         Config c = new Config(values);
         if (fahrenheit(c, true) == f && fahrenheit(c, false) == f) return;
         List<String> pairs = new ArrayList<>(Arrays.asList("units", f ? "F" : "C", "ventUnits", f ? "F" : "C"));
-        for (String seat : new String[]{"driver", "passenger", "ventDriver", "ventPassenger"}) {
-            int[] d = new int[3];
-            for (int i = 0; i < 3; i++) d[i] = display(c.number(seat + (i + 1) + "At"), f);
-            Config.spaced(d, 1, d[0], seat.startsWith("vent") ? 1 : -1);
-            for (int i = 0; i < 3; i++) { pairs.add(seat + (i + 1) + "At"); pairs.add(Integer.toString(tenths(d[i], f))); }
+        for (String seat : new String[]{"driver", "passenger"}) {
+            String vent = "vent" + Character.toUpperCase(seat.charAt(0)) + seat.substring(1);
+            int[] h = new int[3], v = new int[3];
+            for (int i = 0; i < 3; i++) { h[i] = display(c.number(seat + (i + 1) + "At"), f); v[i] = display(c.number(vent + (i + 1) + "At"), f); }
+            Config.spaced(h, 1, h[0], -1);
+            Config.spaced(v, 1, v[0], 1);
+            if (coupled(seat)) Config.apart(h, v, true, 1);
+            for (int i = 0; i < 3; i++) {
+                pairs.add(seat + (i + 1) + "At"); pairs.add(Integer.toString(tenths(h[i], f)));
+                pairs.add(vent + (i + 1) + "At"); pairs.add(Integer.toString(tenths(v[i], f)));
+            }
         }
         pairs.add("wheelAt"); pairs.add(Integer.toString(tenths(display(c.number("wheelAt"), f), f)));
         saveAll(pairs.toArray(new String[0]));
