@@ -65,7 +65,7 @@ install_apps() { echo install >> "$FIXTURE/app-calls"; [ "$APPS_FAIL" != 1 ]; }
 uninstall_apps() { echo uninstall >> "$FIXTURE/app-calls"; }
 file_size() { wc -c < "$1"; }
 system_free() { echo 100000000; }
-system_rw() { echo rw >> "$FIXTURE/mounts"; }
+system_rw() { echo rw >> "$FIXTURE/mounts"; [ "$REMOUNT_FAIL" != 1 ]; }
 system_restore() { echo ro >> "$FIXTURE/mounts"; }
 stop_app() { :; }
 chown() { :; }
@@ -283,10 +283,10 @@ mv() {
         nemesis.write_text('#!/bin/sh\necho "$*" >> "$FIXTURE/nemesis-calls"\n'
                            '[ "$*" = "remount rw --bypass-livepatch" ] && chmod -R u+w "$FIXTURE/system"\nexit 0\n')
         nemesis.chmod(0o755)
-        # The runtime on the drive: migrate puts 1.3's patched files back (here: drops its backups).
+        # The runtime on the drive reports whether it verified each file. Backups stay on disk.
         bin = self.base / "bin"
         bin.mkdir(exist_ok=True)
-        migrate = migrate or 'rm -rf "$FIXTURE/state/files"; echo "/system/app/RightScreenHome.odex: put back the original"'
+        migrate = migrate or 'echo "/system/app/RightScreenHome.odex: put back the original"'
         (bin / "app_process").write_text('#!/bin/sh\necho "$*" >> "$FIXTURE/runtime-calls"\n'
                                           f'case "$*" in *migrate) {migrate} ;; esac\n')
         (bin / "app_process").chmod(0o755)
@@ -330,12 +330,13 @@ mv() {
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertIn("TweaksCommand migrate", self.calls("runtime-calls"))
         self.assertIn("RightScreenHome.odex: put back the original", result.stdout)
+        self.assertTrue((self.base / "state/files/RightScreenHome.odex/journal.properties").exists())
         self.assertTrue(self.calls("nemesis-calls").startswith("remount rw --bypass-livepatch\nremount ro\n"))
         self.assertIn("tilepad-cleanup.log", "".join(p.name for p in (self.base / "usb").iterdir()))
 
     def test_cleanup_reports_a_backup_it_couldnt_put_back(self):
         self.write("state/files/SystemUI.odex/journal.properties", b"path=/system/priv-app/SystemUI.odex\n")
-        result = self.usb_cleanup("tilepad", migrate='echo "/system/priv-app/SystemUI.odex: left as it is"', APPS_CURRENT="1")
+        result = self.usb_cleanup("tilepad", migrate='echo "LEFT: /system/priv-app/SystemUI.odex"; exit 1', APPS_CURRENT="1")
         self.assertEqual(1, result.returncode, result.stdout + result.stderr)
         self.assertIn("LEFT: /system/priv-app/SystemUI.odex", result.stdout)
         self.assertIn("Open an issue on GitHub", result.stdout)
@@ -376,10 +377,20 @@ mv() {
 
     def test_real_uninstall_removes_tweak_state_and_records(self):
         self.write("state/config.properties", b"chargeaway=true\nhomeLat=1\nhomeLon=2\n")
+        self.write("state/files/SystemUI.odex/stock", b"original")
         self.write("backup/adb.on", b"")
         self.assertEqual(0, self.run_hook("preuninstall.sh").returncode)
         self.assertFalse((self.base / "state").exists())
         self.assertFalse((self.base / "backup").exists())
+
+    def test_uninstall_keeps_backups_when_apk_cleanup_fails_after_restore(self):
+        stock = "state/files/SystemUI.odex/stock"
+        self.write(stock, b"original")
+        result = self.run_hook("preuninstall.sh", REMOUNT_FAIL="1")
+        self.assertNotEqual(0, result.returncode)
+        self.assertEqual("restore\n", self.calls("restored"))
+        self.assertEqual(b"original", (self.base / stock).read_bytes())
+        self.assertTrue((self.base / "system/app/Tilepad.apk").exists())
 
     def test_uninstall_turns_off_adb_the_tile_turned_on(self):
         self.write("backup/adb.on", b"")
@@ -518,9 +529,11 @@ mv() {
     def test_failed_restore_preserves_recovery_runtime(self):
         self.write("state/config.properties", b"consent=true\nota=true\n")
         self.write("state/ota-client.disabled", b"com.hkmc.system.app.OTAClient")
+        self.write("state/files/SystemUI.odex/stock", b"original")
         self.assertNotEqual(0, self.run_hook("preuninstall.sh", RESTORE_FAIL="1").returncode)
         self.assertTrue((self.base / "state/config.properties").exists())
         self.assertTrue((self.base / "state/ota-client.disabled").exists())
+        self.assertEqual(b"original", (self.base / "state/files/SystemUI.odex/stock").read_bytes())
         self.assertTrue((self.base / "system/app/Tilepad.apk").exists())
         self.assertTrue((self.base / "system/app/TilepadTweaks.apk").exists())
 

@@ -3,6 +3,7 @@ package com.tilepad.tweakcore;
 import java.io.*;
 import java.nio.channels.FileLock;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Properties;
 
@@ -39,9 +40,14 @@ public final class TweaksCommand {
                     return;
                 }
                 // Tilepad 2's preinstall, after NEMESIS removed 1.3: put back the files 1.3 patched,
-                // before LivePatch reads them as stock. Reports each file; never fails the install.
+                // before LivePatch reads them as stock. The install can continue if a file is left.
                 if (args.length == 1 && args[0].equals("migrate")) {
-                    for (String line : Migration.run(Platform.STATE, Platform.system())) System.out.println(line);
+                    restoreLegacyFiles();
+                    return;
+                }
+                if (args.length > 1 && args[0].equals("migrate-tweak")) {
+                    reportLegacyRestoration(Migration.retry(Platform.STATE, Platform.system(),
+                        Arrays.asList(args).subList(1, args.length)));
                     return;
                 }
                 // The Wi-Fi tile and the move from 1.3: Tilepad's copy of Enable Wireless Features, queued.
@@ -122,7 +128,7 @@ public final class TweaksCommand {
                 }
                 if (args.length == 1 && args[0].equals("restore")) {
                     // Files Tilepad 1.3 patched itself (a USB uninstall straight from 1.3), then every tweak off.
-                    for (String line : Migration.run(Platform.STATE, Platform.system())) System.out.println(line);
+                    restoreLegacyFiles();
                     for (String id : Config.IDS) c.set(id, "false");
                 } else if (args.length >= 3 && args.length % 2 == 1 && (args[0].equals("set") || args[0].equals("update"))) {
                     for (int i = 1; i < args.length; i += 2) c.set(args[i], args[i + 1]);
@@ -141,6 +147,15 @@ public final class TweaksCommand {
                 System.out.println("Saved. File tweaks take effect after the restart NEMESIS asks for once it has installed them.");
             }
         } catch (Exception e) { System.err.println("Tweaks: " + e.getMessage()); System.exit(1); }
+    }
+    private static void restoreLegacyFiles() throws IOException {
+        reportLegacyRestoration(Migration.run(Platform.STATE, Platform.system()));
+    }
+    private static void reportLegacyRestoration(Migration.Result result) throws IOException {
+        for (String line : result.lines) System.out.println(line);
+        if (!result.complete) {
+            for (String line : result.lines) if (line.startsWith("LEFT: ")) throw new IOException(line.substring(6));
+        }
     }
     /**
      * Stages the releases the app downloaded, each as ID FILE CHECK INNER: CHECK is Tilepad's signature

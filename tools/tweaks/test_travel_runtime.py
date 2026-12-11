@@ -1,6 +1,7 @@
 """Run actual travel controllers and charging Parcel codec against deterministic Android fixtures.
 The frozen 12-field getter matches the offline emulator capture. Fake write acknowledgements
 are configured behavior; the recordings do not establish a real VCU setter acknowledgement.
+Run on Linux to exercise the same file replacement semantics as Android.
 """
 from pathlib import Path
 import subprocess, shutil, json
@@ -98,7 +99,16 @@ public class TravelRuntimeTest {
  static Config config(boolean charge,boolean projection){Config c=new Config(new Properties());c.set("chargeaway",Boolean.toString(charge));c.set("projection",Boolean.toString(projection));c.set("homeLat","0");c.set("homeLon","0");TweaksCommand.config=c;return c;}
  static void fix(double miles){Platform.lat=miles*ChargeAwayPolicy.MILE_M/111195.0802;Platform.lon=0;Platform.age=0;Platform.accuracy=3;}
  public static void main(String[] args)throws Exception{
-  Platform.STATE.mkdirs();supported(ScheduledCharging.class);supported(ProjectionController.class);int passed=0;
+  Platform.STATE.mkdirs();
+  File replaceProbe=new File(Platform.STATE,"replace-probe");
+  Files.write(replaceProbe,new byte[]{0});
+  try {
+   Files.write(replaceProbe,new byte[]{1});
+  } catch(IOException e) {
+   throw new IOException("This fixture needs Android-style replacement of existing state files. Run it on Linux.",e);
+  }
+  replaceProbe.delete();
+  supported(ScheduledCharging.class);supported(ProjectionController.class);int passed=0;
   Context context=new Context();Handler h=new Handler();Config c=config(true,false);fix(0);
   ChargeAwayController charge=new ChargeAwayController(context);charge.configure(c);h.drain();
   check(Platform.writes==1&&Platform.schedule[8]==3,"Home restores only-off-peak mode");int gps=Platform.gpsReads;
@@ -184,5 +194,5 @@ production=ROOT/'tweaks-core/src/main/java/com/tilepad/tweakcore'
 names=['Config','Files','Firmware','LivePatch','VehicleLocation','VehicleLocationSource','ChargeAwayPolicy','ChargeAwayController','ScheduledCharging','ProjectionPolicy','ProjectionController','GpmConnectionEvents']
 classes=work/'classes';classes.mkdir()
 subprocess.run(['javac','--release','8','-d',str(classes),*[str(p) for p in (work/'src').rglob('*.java')],*[str(production/(n+'.java')) for n in names]],check=True)
-r=subprocess.run(['java','-Dfixture.state='+str(work/'state'),'-cp',str(classes),'com.tilepad.tweakcore.TravelRuntimeTest'],check=True,capture_output=True,text=True,timeout=30)
+r=subprocess.run(['java','-Dfixture.state='+str(work/'state'),'-cp',str(classes),'com.tilepad.tweakcore.TravelRuntimeTest'],check=True,stdout=subprocess.PIPE,text=True,timeout=30)
 (work/'results.json').write_text(json.dumps({'scope':'mapped Android fixtures, not real vehicle writes','passed':True,'output':r.stdout},indent=2)+'\n');print(r.stdout)

@@ -70,6 +70,7 @@ public class LivePatchTweaksTest {
         assertTrue(consent, consent.startsWith("[nemesis]\nversion=1.3\nid=tilepad.consent\n"));
         assertTrue(consent, consent.contains("\ndepends=tilepad,usb-handler@>=1.17.3\n"));
         assertTrue(consent, consent.contains("\ntilepad-source=aaaa\n"));
+        assertTrue(consent, consent.contains("\npreinstall=bin/recover-legacy.sh\n"));
         assertTrue(consent, consent.endsWith("[patch.1]\ntarget=/system/priv-app/SystemUI.odex\nengine=dex\npack=pack\napp=SystemUI\n"));
         String tracks = LivePatchTweaks.descriptor("tracks", "2.0.0", SRC, Arrays.asList("/system/usr/keylayout/daudio_a_base.kl", "/system/usr/keylayout/daudio_b_base.kl"));
         assertTrue(tracks, tracks.startsWith("[nemesis]\nversion=1.2\nid=tilepad.tracks\n"));
@@ -92,6 +93,12 @@ public class LivePatchTweaksTest {
         try (ZipFile z = new ZipFile(zip)) {
             assertNotNull(z.getEntry("pack/delta/RightScreenHome.delta"));
             assertNotNull(z.getEntry("NEMESIS.data"));
+            java.util.zip.ZipEntry hook = z.getEntry("bin/recover-legacy.sh");
+            assertNotNull(hook);
+            try (java.util.Scanner reader = new java.util.Scanner(z.getInputStream(hook), "UTF-8").useDelimiter("\\A")) {
+                String command = reader.next();
+                assertTrue(command, command.endsWith("migrate-tweak /system/app/RightScreenHome.odex\n"));
+            }
         }
         Files.write(new File(pack, "RightScreenHome.delta"), "other".getBytes("UTF-8"));
         assertNotEquals(b.source, new LivePatchTweaks.Build("nav", "2.0.0", LivePatchTweaks.files(new File(home, "livepatch/nav")), Collections.<String>emptyList()).source);

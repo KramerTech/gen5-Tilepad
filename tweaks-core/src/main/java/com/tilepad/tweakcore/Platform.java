@@ -275,6 +275,9 @@ public final class Platform {
      */
     public static String stockHash(String path) throws Exception {
         if (!replaced(path)) return Files.hash(new File(path));
+        return underlyingStockHash(path);
+    }
+    private static String underlyingStockHash(String path) throws Exception {
         File copy = new File(STATE, ".stock-" + new File(path).getName());
         try {
             exec(LivePatchTweaks.NEMESIS, "livepatch", "stock", path, copy.getPath());
@@ -317,7 +320,7 @@ public final class Platform {
                 try { return LivePatch.targetsIn(exec(LivePatchTweaks.NEMESIS, "livepatch", "status")).contains(path); }
                 catch (Exception e) { return true; }  // can't tell: leave it
             }
-            @Override public String underneath(String path) throws Exception { return stockHash(path); }
+            @Override public String underneath(String path) throws Exception { return underlyingStockHash(path); }
             @Override public void writable() throws Exception {
                 String mounts = new String(Files.read(new File("/proc/mounts")), "UTF-8");
                 for (String line : mounts.split("\n")) {

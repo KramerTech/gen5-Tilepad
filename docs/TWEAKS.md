@@ -694,6 +694,9 @@ unit's software, and **Save Log to USB** runs the `support` command, which write
 (`.github/ISSUE_TEMPLATE/problem.md`). It holds everything above, plus `support/`, captured first so
 it shows the moment the owner asked:
 
+- `location.txt`: whether Android lists GPS as enabled, what kind of GPS and passive entries are
+  present, and whether Tilepad can parse a fix with acceptable age and accuracy. It contains
+  diagnostic flags only and omits coordinates, Home, raw location data and exact fix values.
 - `windows.txt`: `dumpsys window windows` reduced to each window's owner, type, flags, frame and
   visibility, and the focused window; then the activity stacks and resumed activity.
 - `logcat.txt`: `logcat -d -v threadtime`, read as the log group (uid 1007; this root channel has
@@ -706,8 +709,8 @@ it shows the moment the owner asked:
   own uid), with `(deleted)` when Tilepad replaced a file after the process started.
 - `state.txt`: boot id and uptime, `runtime.properties`, the settings without Home, each tweak's
   status, `nemesis livepatch status`, NEMESIS's queue with each stopped job's reason, the installed
-  tweak packages with the `tilepad-source` each was built from, and any Tilepad 1.3 backup the move
-  to 2.0 kept. `livepatch-tilepad.<tweak>.log` holds LivePatch's own output for each package.
+  tweak packages with the `tilepad-source` each was built from, and the legacy recovery records
+  retained from Tilepad 1.3. `livepatch-tilepad.<tweak>.log` holds LivePatch's own output for each package.
 - `tilepad-service.log`: the last 256 KB of the longstar service's log (distances from Home masked),
   and `nemesis.log`: NEMESIS's lines about Tilepad (installs, hooks, service restarts).
 
@@ -932,7 +935,18 @@ in support logs. NEMESIS then installs the declared APKs with `pm install -r`. P
 1.3's own APK copies from `/system/app` (only what is really there, by `livepatch stock`) and queues
 a package for each file tweak that was on. Settings carry over, and so do the apps' own data.
 Android treats the APK installs over 1.3's system-app copies as updates and keeps the updates and
-their data when the system copies are gone at the next boot.
+their data when the system copies are gone at the next boot. Tilepad keeps the old file backups
+and journals through installation, subsequent updates, and USB cleanup. Uninstall removes them
+only after it verifies the recorded system files are back to stock and finishes APK cleanup.
+Each new file-tweak install checks its own targets before Nemesis runs the patch. If a target
+still matches a Tilepad 1.3 journal, it restores the original once the target is free of LivePatch.
+For a failed job created before this check was added, switch the tweak off and back on to rebuild
+its package and run the check.
+
+For the confirmed CVEV USA V015.012.260507 case where the original backups were lost, maintainers
+can build a one-time USB repair with `python3 tools/build_ev6_cleanup.py --d8-jar <build-tools>/lib/d8.jar`.
+It accepts only the exact APK and ODEX hashes verified for that case. Remove the overlapping
+LivePatch package and restart before running it.
 
 `scripts/remove.sh` is the whole uninstall: preuninstall runs it, and so does the USB uninstall,
 after NEMESIS's own uninstall or in its place when the package is missing (an update interrupted

@@ -119,11 +119,12 @@ final class UsbReport {
      * What a support log adds, each as a text file: the windows and activities on screen, the
      * kept logcat lines ({@link CompatReport#supportLog}), the panel processes (start time and
      * the code files they mapped, "(deleted)" when a file was replaced after they started), every
-     * patched file's state and the saved settings, and the tail of Tilepad's service log. No GPS,
-     * Home, media, call or contact text.
+     * patched file's state and the saved settings, and the tail of Tilepad's service log. The GPS
+     * summary contains only diagnostic flags. No coordinates, Home, media, call or contact text.
      */
     private static Map<String, byte[]> support(Properties status, Config config) {
         Map<String, byte[]> out = new LinkedHashMap<>();
+        out.put("location.txt", utf8(VehicleLocationSource.diagnostics()));
         out.put("windows.txt", utf8(capture(new Capture() { @Override public String run() throws Exception {
             return CompatReport.windowLines(tail(8 << 20, "dumpsys", "window", "windows"))
                 + "\n" + CompatReport.activityLines(tail(8 << 20, "dumpsys", "activity", "activities")); } })));
@@ -160,7 +161,7 @@ final class UsbReport {
             state.append(id).append(' ').append(meta.get("package-version")).append(' ').append(meta.get(LivePatchTweaks.SOURCE)).append('\n');
         }
         List<String> oldBackups = Migration.kept(Platform.STATE);
-        if (!oldBackups.isEmpty()) state.append("\n[tilepad 1.3 backups kept] files 1.3 patched that the move to 2.0 couldn't put back (Tilepad-cleanup-usb.zip tries again)\n");
+        if (!oldBackups.isEmpty()) state.append("\n[tilepad 1.3 backups kept] recovery records retained until a verified uninstall\n");
         for (String path : oldBackups) state.append(path).append('\n');
         out.put("state.txt", utf8(state.toString()));
         out.put("tilepad-service.log", utf8(capture(new Capture() { @Override public String run() throws Exception {
