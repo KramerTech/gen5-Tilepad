@@ -185,9 +185,14 @@ only that level on at that threshold, the others kept in order around it; a fres
 install starts at 55, 50 and 45 °F, the wheel at 55 °F. A seat heats at the strongest
 level switched on whose threshold the temperature is at or below. The page keeps a
 seat's levels at least one whole degree of the unit shown apart (each stronger level
-colder) and moves the others along (`Config.spaced`); switching °F/°C rounds each
-threshold to a whole degree of the new unit and spaces them again, so no two levels
-show the same value. Decoded sensor readings retain fractional precision. Both raw
+colder) and moves the others along (`Config.spaced`). On a seat with both heat and
+ventilation (neither reads as not fitted), it also keeps Low heat a whole degree below
+Low ventilation: the kind moved last stays where it was put
+and the other is pushed along, heat moved up pushing the ventilation up and ventilation
+moved down pushing the heat down (`Config.step`, `Config.apart`). Switching °F/°C rounds
+each threshold to a whole degree of the new unit and spaces them again, heat staying
+put, so no two levels show the same value. The wheel has no ventilation and isn't
+pushed. Decoded sensor readings retain fractional precision. Both raw
 and decoded DATC fields must be valid. Raw zero, `ff`, `ffff`, absent fields and
 unreasonable temperatures are rejected. Disabling automation does not switch off
 heaters that are already running.
@@ -216,8 +221,10 @@ and reads the temperature again, as for the heaters. It sends the same `IUSMServ
 seat requests as the heaters with the ventilation values 3/4/5 for Low/Medium/High,
 and only to a seat whose equipment signal (below) reads 6, heated and ventilated. The
 two tweaks work with or without each other, but a seat is never both heated and
-ventilated: with Automatic Heaters on, a seat that was heated this drive, or one of
-whose heat levels the temperature meets, isn't ventilated.
+ventilated: the page keeps each seat's thresholds apart (above), and with Automatic
+Heaters on, a seat that was heated this drive, or one of whose heat levels the
+temperature meets, isn't ventilated (thresholds saved before the page kept them apart
+can still overlap until one of them is moved).
 Disabling it does not switch off ventilation that is already running.
 
 ## Climate tweak details
