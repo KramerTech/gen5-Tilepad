@@ -928,11 +928,11 @@ takes what is in `/system` as stock, so 1.3's changes have to come out first. Pr
 back to its backup, an original one just loses its backup, and anything else (a firmware update
 since, another mod, or 1.3's change under another package's LivePatch output, which can be read
 through `livepatch stock` but not written) is left as it is with its backup kept, logged and listed
-in support logs. Postinstall then installs the apps with `pm install -r` and removes 1.3's own APK
-copies from `/system/app` (only what is really there, by `livepatch stock`), and postinstall's
-reconcile queues a package for each file tweak that was on. Settings carry over, and so do the
-apps' own data: postinstall's `pm install -r` over 1.3's system-app copies is an update of a system
-app, and Android keeps the update and its data when the system copy is gone at the next boot.
+in support logs. NEMESIS then installs the declared APKs with `pm install -r`. Postinstall removes
+1.3's own APK copies from `/system/app` (only what is really there, by `livepatch stock`) and queues
+a package for each file tweak that was on. Settings carry over, and so do the apps' own data.
+Android treats the APK installs over 1.3's system-app copies as updates and keeps the updates and
+their data when the system copies are gone at the next boot.
 
 `scripts/remove.sh` is the whole uninstall: preuninstall runs it, and so does the USB uninstall,
 after NEMESIS's own uninstall or in its place when the package is missing (an update interrupted

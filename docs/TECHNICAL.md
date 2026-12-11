@@ -5,9 +5,11 @@ see the [README](../README.md). The bundled tweaks are described in detail in [T
 
 ## What gets installed
 
-The NEMESIS package lives in `/data/nemesis/apps/tilepad/`. Postinstall installs its two APKs as
-ordinary apps with `pm install -r` (`install_apps` in `scripts/common.sh`), which keeps their data
-across updates, and the longstar service does the same at start if that couldn't run. Neither app
+The NEMESIS package lives in `/data/nemesis/apps/tilepad/`. NEMESIS installs the two APKs declared in
+`NEMESIS.data` as ordinary apps before postinstall, using its installer for HMG firmware. The APK
+entries omit Android package IDs so NEMESIS updates retain both apps' data. Tilepad's own hook
+uninstalls the APKs when the driver removes Tilepad. If Android was down during installation,
+the longstar service checks for the APKs and retries after boot. Neither app
 needs a system permission. They aren't added to `/system/app` through LivePatch: a file added to a
 folder makes NEMESIS serve that folder as an overlay of symlinks, and Android 4.4 resolves apps'
 code through them, so RightScreenHome would load the stock odex next to its stock APK and ignore
