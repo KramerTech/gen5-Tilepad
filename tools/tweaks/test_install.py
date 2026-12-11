@@ -541,7 +541,7 @@ class ForeignApps(unittest.TestCase):
     def registered(self, name, signer, code):
         (self.base / "pm" / name).write_text(f"{signer} {code}\n")
 
-    def run_apps(self, reject_new=""):
+    def run_apps(self, reject_new="", allowlist=""):
         common = (ROOT / "nemesis-package/scripts/common.sh").read_text()
         self.assertIn("        /system/*)\n", common)
         common = common.replace("        /system/*)\n", '        "$FIXTURE"/system/*)\n')
@@ -556,6 +556,9 @@ log() { echo "$*"; }
 toast() { echo "TOAST $*"; }
 android_up() { true; }
 android_env() { :; }
+# sys.boot_completed, and each change to it.
+getprop() { cat "$FIXTURE/booted" 2>/dev/null || echo 1; }
+setprop() { echo "$2" > "$FIXTURE/booted"; echo "$1=$2" >> "$FIXTURE/props"; }
 stop_app() { :; }
 same_file() { cmp -s "$1" "$2"; }
 in_stock() { [ -f "$1" ] && [ ! -f "$1.lp" ]; }
@@ -568,6 +571,8 @@ pm() {
         path) [ -f "$FIXTURE/pm/$2" ] && { read S C < "$FIXTURE/pm/$2"; echo "package:$C"; } ;;
         install)
             N=$(name_of "$3")
+            # The OEM allowlist: any signer not on it is refused while Android is up.
+            [ "$ALLOWLIST" = 1 ] && [ "$(getprop)" = 1 ] && { echo "Failure [INSTALL_PARSE_FAILED_INCONSISTENT_CERTIFICATES]"; return; }
             if [ "$N" = "$REJECT_NEW" ] && [ ! -f "$FIXTURE/pm/$N" ]; then
                 echo "Failure [INSTALL_PARSE_FAILED_INCONSISTENT_CERTIFICATES]"
                 return
@@ -584,8 +589,22 @@ pm() {
 install_apps
 """)
         env = dict(os.environ, FIXTURE=str(self.base), HOST_PATH=os.environ["PATH"],
-                   REJECT_NEW=reject_new)
+                   REJECT_NEW=reject_new, ALLOWLIST=allowlist)
         return subprocess.run(["sh", str(script)], env=env, capture_output=True, text=True)
+
+    def test_the_oem_allowlist_is_passed_and_our_own_older_app_updated_not_removed(self):
+        # Ours is installed but older: pm refuses any update while sys.boot_completed is 1, which
+        # mustn't be taken for another build's key.
+        older = self.base / "data/app/com.tilepad-1.apk"
+        older.write_bytes(b"older")
+        self.registered("com.tilepad", "ours", older)
+        result = self.run_apps(allowlist="1")
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertNotIn("another build", result.stdout)
+        self.assertFalse((self.base / "uninstalls").exists())
+        self.assertTrue((self.base / "pm/com.tilepad").read_text().startswith("ours "))
+        self.assertEqual("1\n", (self.base / "booted").read_text())
+        self.assertEqual("sys.boot_completed=0\nsys.boot_completed=1\n" * 2, (self.base / "props").read_text())
 
     def test_first_install_certificate_error_does_not_trigger_fork_removal(self):
         result = self.run_apps(reject_new="com.tilepad")
