@@ -1,6 +1,6 @@
 #!/system/bin/sh
-# Installs Tilepad and Tweaks as ordinary apps (install_apps), then removes Tilepad 1.3's own copies
-# from /system/app. Each file tweak that is on needs its own package (tilepad.<tweak>), built from
+# NEMESIS installs the APKs before this hook. Once they're registered, remove Tilepad 1.3's own
+# copies from /system/app. Each file tweak that is on needs its own package (tilepad.<tweak>), built from
 # this release's files: queued to NEMESIS, which installs them after this job and asks for one restart.
 # A car moving from Tilepad 1.3 with its Wi-Fi client on gets Enable Wireless Features instead (below).
 . /data/nemesis/apps/tilepad/scripts/common.sh

@@ -324,6 +324,9 @@ tweak's package (installed, queued or refused, and what LivePatch shows). Media,
   Removing Tilepad completely with `Tilepad-uninstall-usb.zip` also puts everything back.
 - **Holding ★ does nothing.** Open NEMESIS Manager → Services and check that `tilepad/longstar`
   is running.
+- **Tilepad won't open after installing.** If you previously installed a fork signed with a different
+  key, uninstall the fork before installing the official release. If the install fails or you still
+  can't open Tilepad, include the log from NEMESIS Manager → Logs → Copy to USB in your report.
 - **A tweak you changed hasn't taken effect.** Switching one of the tweaks that change system files
   (Skip Startup Safety Brief, the track buttons, the nav handle and the pop-over) hands NEMESIS a
   small package to install or remove. NEMESIS does that in the background, usually within a minute,

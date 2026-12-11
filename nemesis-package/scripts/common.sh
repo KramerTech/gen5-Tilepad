@@ -5,7 +5,7 @@ umask 022
 HERE=/data/nemesis/apps/tilepad
 NEMESIS=/system/xbin/nemesis
 # The signed Tilepad APK. The longstar daemon uses it as its dex container
-# (CLASSPATH under app_process), and install_apps installs it as an ordinary app.
+# (CLASSPATH under app_process). NEMESIS installs both APKs from the descriptor.
 DEX=$HERE/app/Tilepad.apk
 # dalvik-cache entry app_process may create for that dex (named after its path).
 DEXCACHE=/data/dalvik-cache/data@nemesis@apps@tilepad@app@Tilepad.apk@classes.dex
@@ -193,8 +193,8 @@ remove_foreign_app() {
         *) log "apps: FAILED to uninstall the other build of $1: $GONE"; APPS_FOREIGN=stuck; return 1 ;;
     esac
 }
-# Installs or updates whichever of the two apps isn't this package's. Needs Android up. When they
-# can't be installed, says why on screen.
+# Checks the APKs that NEMESIS installed. If Android was down during install, try the missing
+# APKs once Android is up. When they can't be installed, says why on screen.
 install_apps() {
     android_up || { log "apps: Android isn't up; Tilepad installs its apps when it next starts"; return 1; }
     android_env
@@ -207,6 +207,8 @@ install_apps() {
         for TRY in 1 2; do
             case "$OUT" in
                 *INCONSISTENT_CERTIFICATES*|*UPDATE_INCOMPATIBLE*)
+                    # Firmware can return this error for a first install, too.
+                    [ -n "$(app_code_path "$NAME")" ] || break
                     remove_foreign_app "$NAME" && OUT=$(pm install -r "$APK" 2>&1) ;;
             esac
         done

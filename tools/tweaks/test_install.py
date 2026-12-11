@@ -1,12 +1,25 @@
 #!/usr/bin/env python3
 """Run the actual install/uninstall hooks against temporary filesystem fixtures."""
 from pathlib import Path
+import configparser
 import os
 import subprocess
 import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+class PackageDescriptor(unittest.TestCase):
+    def test_nemesis_installs_both_apks_without_taking_over_launch_or_uninstall(self):
+        ini = configparser.ConfigParser(interpolation=None)
+        ini.read(ROOT / "nemesis-package/NEMESIS.data", encoding="utf-8")
+        apps = [dict(ini[section]) for section in ini.sections() if section.startswith("app.")]
+        self.assertEqual([
+            {"kind": "sh", "path": "bin/open.sh", "uid": "root"},
+            {"kind": "apk", "path": "app/Tilepad.apk"},
+            {"kind": "apk", "path": "app/Tweaks.apk"},
+        ], apps)
 
 
 class InstallHooks(unittest.TestCase):
@@ -528,7 +541,7 @@ class ForeignApps(unittest.TestCase):
     def registered(self, name, signer, code):
         (self.base / "pm" / name).write_text(f"{signer} {code}\n")
 
-    def run_apps(self):
+    def run_apps(self, reject_new=""):
         common = (ROOT / "nemesis-package/scripts/common.sh").read_text()
         self.assertIn("        /system/*)\n", common)
         common = common.replace("        /system/*)\n", '        "$FIXTURE"/system/*)\n')
@@ -555,9 +568,14 @@ pm() {
         path) [ -f "$FIXTURE/pm/$2" ] && { read S C < "$FIXTURE/pm/$2"; echo "package:$C"; } ;;
         install)
             N=$(name_of "$3")
+            if [ "$N" = "$REJECT_NEW" ] && [ ! -f "$FIXTURE/pm/$N" ]; then
+                echo "Failure [INSTALL_PARSE_FAILED_INCONSISTENT_CERTIFICATES]"
+                return
+            fi
             if [ -f "$FIXTURE/pm/$N" ]; then read S C < "$FIXTURE/pm/$N"; [ "$S" = ours ] || { echo "Failure [INSTALL_PARSE_FAILED_INCONSISTENT_CERTIFICATES]"; return; }; fi
             echo "ours $3" > "$FIXTURE/pm/$N"; echo Success ;;
         uninstall)
+            echo "$2" >> "$FIXTURE/uninstalls"
             read S C < "$FIXTURE/pm/$2"
             case "$C" in /system/*|"$FIXTURE"/system/*) echo "Failure [DELETE_FAILED_INTERNAL_ERROR]"; return ;; esac
             rm -f "$FIXTURE/pm/$2" "$C"; echo Success ;;
@@ -565,8 +583,16 @@ pm() {
 }
 install_apps
 """)
-        env = dict(os.environ, FIXTURE=str(self.base), HOST_PATH=os.environ["PATH"])
+        env = dict(os.environ, FIXTURE=str(self.base), HOST_PATH=os.environ["PATH"],
+                   REJECT_NEW=reject_new)
         return subprocess.run(["sh", str(script)], env=env, capture_output=True, text=True)
+
+    def test_first_install_certificate_error_does_not_trigger_fork_removal(self):
+        result = self.run_apps(reject_new="com.tilepad")
+        self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+        self.assertIn("FAILED to install com.tilepad: Failure [INSTALL_PARSE_FAILED_INCONSISTENT_CERTIFICATES]", result.stdout)
+        self.assertNotIn("another build", result.stdout)
+        self.assertFalse((self.base / "uninstalls").exists())
 
     def test_another_build_in_data_app_is_uninstalled_and_ours_installed(self):
         fork = self.base / "data/app/com.tilepad-1.apk"

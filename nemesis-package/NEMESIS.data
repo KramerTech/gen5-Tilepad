@@ -19,6 +19,16 @@ kind=sh
 path=bin/open.sh
 uid=root
 
+# Use NEMESIS's APK installer. Omit package/component so updates keep Android app
+# data and Launch only runs open.sh. Tilepad's preuninstall handles a real removal.
+[app.1]
+kind=apk
+path=app/Tilepad.apk
+
+[app.2]
+kind=apk
+path=app/Tweaks.apk
+
 [service.0]
 name=longstar
 kind=sh
