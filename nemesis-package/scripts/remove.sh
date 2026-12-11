@@ -39,9 +39,6 @@ remove_tilepad() {
             log "remove: FAILED: tweak restoration refused; keeping recovery files and APKs"
             return 1
         }
-        # Everything is back to stock: its settings, saved Home and file backups go too.
-        rm -rf "$TWEAKS_STATE"
-        log "remove: tweaks restored; removed $TWEAKS_STATE"
     fi
 
     # ADB tile: a real uninstall turns ADB over TCP off if the tile turned it on, as the tile's own
@@ -61,8 +58,13 @@ remove_tilepad() {
     rm -rf "$WORK"
     rm -f "$DEXCACHE"
 
-    uninstall_apps
-    remove_old_system_files
+    uninstall_apps || return 1
+    remove_old_system_files || return 1
+    # The runtime verified the original files, and APK cleanup succeeded.
+    if [ -d "$TWEAKS_STATE" ]; then
+        rm -rf "$TWEAKS_STATE" || return 1
+        log "remove: tweaks restored; removed $TWEAKS_STATE"
+    fi
 }
 # Tilepad 1.3 copied both APKs into /system/app itself, and an interrupted install or tweak write could
 # leave `<file>.tilepad-new` next to its target. Removes only what is really in /system (in_stock),

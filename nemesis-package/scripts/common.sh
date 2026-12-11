@@ -240,16 +240,21 @@ install_apps() {
 uninstall_apps() {
     android_up || { log "apps: Android isn't up; $APP_PACKAGE and com.tilepad.tweaks stay installed"; return 1; }
     android_env
+    APPS_LEFT=0
     for APP in $APPS; do
         NAME=${APP%%:*}
-        pm path "$NAME" >/dev/null 2>&1 || continue
         case "$(pm path "$NAME" 2>/dev/null)" in
             package:/system/*) continue ;;  # 1.3's copy: remove_old_system_files removes it
+            package:*) ;;
+            *) continue ;;
         esac
         OUT=$(pm uninstall "$NAME" 2>&1)
-        case "$OUT" in *Success*) log "apps: uninstalled $NAME" ;; *) log "apps: couldn't uninstall $NAME: $OUT" ;; esac
+        case "$OUT" in
+            *Success*) log "apps: uninstalled $NAME" ;;
+            *) log "apps: couldn't uninstall $NAME: $OUT"; APPS_LEFT=1 ;;
+        esac
     done
-    return 0
+    return "$APPS_LEFT"
 }
 # 0 if NEMESIS lists package id $1.
 pkg_registered() {

@@ -27,7 +27,9 @@ refuse "HMG-API (hmgapi)" "$(hmgapi_traces)"
 # leave no Tilepad at all, so whatever can't be undone is logged and the backup kept.
 if [ -d "$TWEAKS_STATE/files" ]; then
     RUNTIME=$PWD/app/Tilepad.apk
-    tweaks_runtime "$RUNTIME" migrate 2>&1 | while read LINE; do log "preinstall: from 1.3: $LINE"; done
+    MIGRATION=$(tweaks_runtime "$RUNTIME" migrate 2>&1)
+    [ "$?" = 0 ] || log "preinstall: WARN: Tilepad 1.3 restoration is incomplete; recovery backups stay available"
+    printf '%s\n' "$MIGRATION" | while IFS= read -r LINE; do log "preinstall: from 1.3: $LINE"; done
     rm -f "$(dex_cache "$RUNTIME")"
 fi
 exit 0

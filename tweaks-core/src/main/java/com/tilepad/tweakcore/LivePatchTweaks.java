@@ -23,6 +23,7 @@ public final class LivePatchTweaks {
     static final String NEMESIS_MIN = "1.17.3";
     /** The key that says which build of a tweak's files an installed package came from. */
     static final String SOURCE = "tilepad-source";
+    private static final String LEGACY_HOOK = "bin/recover-legacy.sh";
 
     /** One tweak's package: its name and line for NEMESIS Manager and its [patch.1] (targets filled in on the car). */
     static final class Spec {
@@ -58,6 +59,7 @@ public final class LivePatchTweaks {
             .append("short-desc=").append(s.shortDesc).append('\n')
             .append("depends=tilepad,usb-handler@>=").append(NEMESIS_MIN).append('\n')
             .append("os=any\nmodels=any\n")
+            .append("preinstall=").append(LEGACY_HOOK).append('\n')
             .append(SOURCE).append('=').append(source).append('\n');
         if (s.engine.equals("dex")) {
             b.append("\n[patch.1]\ntarget=").append(s.target).append("\nengine=dex\npack=pack\napp=").append(s.app()).append('\n');
@@ -118,12 +120,28 @@ public final class LivePatchTweaks {
                 out.putNextEntry(new ZipEntry("NEMESIS.data"));
                 out.write(descriptor(tweak, version, source, targets).getBytes("UTF-8"));
                 out.closeEntry();
+                out.putNextEntry(new ZipEntry(LEGACY_HOOK));
+                out.write(legacyHook().getBytes("UTF-8"));
+                out.closeEntry();
                 for (Map.Entry<String, File> e : files.entrySet()) {
                     out.putNextEntry(new ZipEntry(e.getKey()));
                     out.write(Files.read(e.getValue()));
                     out.closeEntry();
                 }
             }
+        }
+
+        private String legacyHook() throws IOException {
+            Spec spec = spec(tweak);
+            List<String> paths = spec.target != null ? Collections.singletonList(spec.target) : targets;
+            StringBuilder script = new StringBuilder("#!/system/bin/sh\n")
+                .append("[ -d /data/nemesis/backup/tilepad-tweaks/files ] || exit 0\n")
+                .append("exec sh /data/nemesis/apps/tilepad/bin/tweaks.sh migrate-tweak");
+            for (String path : paths) {
+                if (spec.target == null && !LAYOUT.matcher(path).matches()) throw new IOException("Unexpected key layout: " + path);
+                script.append(' ').append(path);
+            }
+            return script.append('\n').toString();
         }
     }
 

@@ -36,13 +36,18 @@ case "$RUNTIME" in /*) ;; *) RUNTIME=$PWD/$RUNTIME ;; esac
 
 # 1. The files 1.3's tweaks patched, from its backups. A folder another package adds a file to is a
 #    read-only overlay, so the overlays step aside meanwhile.
+CLEANUP_FAILED=0
 if [ -d "$TWEAKS_STATE/files" ]; then
-    run "$NEMESIS" remount rw --bypass-livepatch
     say "Tilepad 1.3's patched files:"
-    runtime migrate 2>&1 | while read LINE; do say "  $LINE"; done
-    run "$NEMESIS" remount ro
+    if run "$NEMESIS" remount rw --bypass-livepatch; then
+        MIGRATION=$(runtime migrate 2>&1) || CLEANUP_FAILED=1
+        printf '%s\n' "$MIGRATION" | while IFS= read -r LINE; do [ -z "$LINE" ] || say "  $LINE"; done
+    else
+        CLEANUP_FAILED=1
+    fi
+    run "$NEMESIS" remount ro || CLEANUP_FAILED=1
 else
-    say "ok: no Tilepad 1.3 backups left (its patched files are back, or it never patched any)"
+    say "ok: no Tilepad 1.3 backups found"
 fi
 
 # 2. 1.3's own APK copies and interrupted writes, once Tilepad 2's apps don't need them.
@@ -58,17 +63,8 @@ else
 fi
 
 # 3. What's left, for an issue report if anything is.
-LEFT=0
-if [ -d "$TWEAKS_STATE/files" ]; then
-    for D in "$TWEAKS_STATE"/files/*; do
-        P=
-        [ -f "$D/journal.properties" ] && P=$(while IFS='=' read -r K V; do [ "$K" = path ] && echo "$V"; done < "$D/journal.properties")
-        say "LEFT: ${P:-${D##*/}} (its Tilepad 1.3 backup is kept; the line above says why)"
-        LEFT=1
-    done
-fi
 for F in "$SYSAPK" "$TWEAKS_SYSAPK"; do
-    [ -f "$F" ] && in_stock "$F" && { say "LEFT: $F"; LEFT=1; }
+    [ -f "$F" ] && in_stock "$F" && { say "LEFT: $F"; CLEANUP_FAILED=1; }
 done
 for J in $("$NEMESIS" queue list 2>/dev/null | while read SEQ STATE ACTION ID REST; do
     case "$STATE:$ID" in failed:tilepad.*|interrupted:tilepad.*) echo "$ID:$STATE" ;; esac
@@ -80,7 +76,7 @@ CACHE=; OLDIFS=$IFS; IFS=/
 for PART in ${RUNTIME#/}; do CACHE="$CACHE${CACHE:+@}$PART"; done
 IFS=$OLDIFS
 rm -f "/data/dalvik-cache/$CACHE@classes.dex"
-if [ "$LEFT" = 1 ]; then
+if [ "$CLEANUP_FAILED" = 1 ]; then
     say "Something of Tilepad 1.3 is still on the head unit. Open an issue on GitHub with this log (tilepad-cleanup.log)."
     finish 1
 fi

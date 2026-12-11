@@ -29,6 +29,24 @@ public class TravelTweaksTest {
         assertFalse(new VehicleLocation(35, Double.NaN, 3, 1000).usable(1000));
         assertFalse(new VehicleLocation(35, -78, Double.POSITIVE_INFINITY, 1000).usable(1000));
     }
+    @Test public void supportLocationSummaryExportsOnlyFlags() {
+        String dump = "  Enabled Providers:\r\n    gps\r\n    passive\r\n"
+            + "  Last Known Locations:\n    gps: Location[gps 45.123456,-75.654321 acc=175 et=+1s alt=123]\n"
+            + "    passive: Location[gps 45.123456,-75.654321 acc=175 et=+1s]\n"
+            + "    network: Location[network 1.23456,2.34567 extra=private]\n";
+        assertEquals("gpsListedEnabled=true\nlastKnownLocationsSection=true\ngpsEntry=gps-location\n"
+            + "passiveEntry=gps-location\nfix=parsed\ncoordinateRangeValid=true\n"
+            + "accuracyWithinLimit=false\nageWithinLimit=false\n", VehicleLocation.diagnostics(dump, 61001));
+    }
+    @Test public void supportLocationSummaryDistinguishesMissingAndMalformedFixes() {
+        String passiveOnly = "  Enabled Providers:\n    passive\n  Last Known Locations:\n"
+            + "    passive: Location[gps 45.1,-75.6 acc=4 et=+1s]\n";
+        assertEquals("gpsListedEnabled=false\nlastKnownLocationsSection=true\ngpsEntry=missing\n"
+            + "passiveEntry=gps-location\nfix=no-match\n", VehicleLocation.diagnostics(passiveOnly, 1000));
+        String malformed = "gps: Location[gps 45.1,-75.6 acc=private et=+1s]\n";
+        assertEquals("gpsListedEnabled=unknown\nlastKnownLocationsSection=false\ngpsEntry=gps-location\n"
+            + "passiveEntry=missing\nfix=invalid-fields\n", VehicleLocation.diagnostics(malformed, 1000));
+    }
     @Test public void hysteresisHonoursStrictAwayAndInclusiveHomeBoundaries() {
         double mile = ChargeAwayPolicy.MILE_M;
         assertEquals(ChargeAwayPolicy.Zone.HOME, ChargeAwayPolicy.zone(ChargeAwayPolicy.Zone.HOME, 1.5*mile, 0));
