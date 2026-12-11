@@ -193,6 +193,16 @@ remove_foreign_app() {
         *) log "apps: FAILED to uninstall the other build of $1: $GONE"; APPS_FOREIGN=stuck; return 1 ;;
     esac
 }
+# pm install -r of APK $1. While sys.boot_completed is 1, this head unit's pm rejects a signer that
+# isn't on the OEM allowlist with INSTALL_PARSE_FAILED_INCONSISTENT_CERTIFICATES, even for a package
+# that was never installed, so it's cleared for this call only, as NEMESIS's own installer does
+# (05-Packages.md). With it cleared, that error means a real different signer.
+pm_install() {
+    BOOTED=$(getprop sys.boot_completed)
+    setprop sys.boot_completed 0
+    pm install -r "$1" 2>&1
+    setprop sys.boot_completed "${BOOTED:-1}"
+}
 # Checks the APKs that NEMESIS installed. If Android was down during install, try the missing
 # APKs once Android is up. When they can't be installed, says why on screen.
 install_apps() {
@@ -202,14 +212,14 @@ install_apps() {
     for APP in $APPS; do
         NAME=${APP%%:*} APK=${APP#*:}
         app_current "$NAME" "$APK" && continue
-        OUT=$(pm install -r "$APK" 2>&1)
+        OUT=$(pm_install "$APK")
         # Twice: an update of another build's /system copy is uninstalled first, then the copy.
         for TRY in 1 2; do
             case "$OUT" in
                 *INCONSISTENT_CERTIFICATES*|*UPDATE_INCOMPATIBLE*)
                     # Firmware can return this error for a first install, too.
                     [ -n "$(app_code_path "$NAME")" ] || break
-                    remove_foreign_app "$NAME" && OUT=$(pm install -r "$APK" 2>&1) ;;
+                    remove_foreign_app "$NAME" && OUT=$(pm_install "$APK") ;;
             esac
         done
         case "$OUT" in
