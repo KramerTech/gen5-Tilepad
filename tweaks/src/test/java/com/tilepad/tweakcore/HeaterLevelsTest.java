@@ -57,6 +57,83 @@ public class HeaterLevelsTest {
         Config.spaced(vent, 3, 280, 6); assertEquals("[268, 274, 280]", Arrays.toString(vent));
         Config.spaced(vent, 1, 300, 6); assertEquals("[300, 306, 312]", Arrays.toString(vent));
     }
+    @Test public void heatMovedUpToTheVentilationPushesItUp() {
+        int[] heat = {60, 55, 50}, vent = {75, 80, 85};
+        Config.step(heat, vent, true, 1, 74, -40, 140, true);
+        assertEquals("[74, 55, 50] [75, 80, 85]", Arrays.toString(heat) + " " + Arrays.toString(vent));
+        Config.step(heat, vent, true, 1, 75, -40, 140, true);
+        assertEquals("[75, 55, 50] [76, 80, 85]", Arrays.toString(heat) + " " + Arrays.toString(vent));
+        // High heat moved up past everything: Medium and Low heat, then all three ventilation levels, go along.
+        Config.step(heat, vent, true, 3, 82, -40, 140, true);
+        assertEquals("[84, 83, 82] [85, 86, 87]", Arrays.toString(heat) + " " + Arrays.toString(vent));
+    }
+    @Test public void ventilationMovedDownToTheHeatPushesItDown() {
+        int[] heat = {60, 55, 50}, vent = {75, 80, 85};
+        Config.step(heat, vent, false, 1, 61, -40, 140, true);
+        assertEquals("[60, 55, 50] [61, 80, 85]", Arrays.toString(heat) + " " + Arrays.toString(vent));
+        Config.step(heat, vent, false, 1, 60, -40, 140, true);
+        assertEquals("[59, 55, 50] [60, 80, 85]", Arrays.toString(heat) + " " + Arrays.toString(vent));
+        Config.step(heat, vent, false, 2, 54, -40, 140, true);
+        assertEquals("[52, 51, 50] [53, 54, 85]", Arrays.toString(heat) + " " + Arrays.toString(vent));
+    }
+    @Test public void apartLevelsDontMove() {
+        int[] heat = {60, 55, 50}, vent = {75, 80, 85};
+        Config.step(heat, vent, true, 2, 58, -40, 140, true);
+        assertEquals("[60, 58, 50] [75, 80, 85]", Arrays.toString(heat) + " " + Arrays.toString(vent));
+        Config.step(heat, vent, false, 3, 90, -40, 140, true);
+        assertEquals("[60, 58, 50] [75, 80, 90]", Arrays.toString(heat) + " " + Arrays.toString(vent));
+    }
+    @Test public void aStepStopsWhereAllSixLevelsStillFit() {
+        int[] heat = {130, 120, 110}, vent = {135, 138, 140};
+        Config.step(heat, vent, true, 1, 140, -40, 140, true);
+        assertEquals("[137, 120, 110] [138, 139, 140]", Arrays.toString(heat) + " " + Arrays.toString(vent));
+        heat = new int[]{-30, -35, -40}; vent = new int[]{-20, 0, 20};
+        Config.step(heat, vent, false, 1, -40, -40, 140, true);
+        assertEquals("[-38, -39, -40] [-37, 0, 20]", Arrays.toString(heat) + " " + Arrays.toString(vent));
+    }
+    @Test public void aSeatWithOneKindOnlyLeavesTheOtherAlone() {
+        int[] heat = {60, 55, 50}, vent = {75, 80, 85};
+        Config.step(heat, vent, true, 1, 90, -40, 140, false);
+        assertEquals("[90, 55, 50] [75, 80, 85]", Arrays.toString(heat) + " " + Arrays.toString(vent));
+        // Without ventilation to make room for, heat goes to the top of the range.
+        Config.step(heat, vent, true, 1, 140, -40, 140, false);
+        assertEquals("[140, 55, 50] [75, 80, 85]", Arrays.toString(heat) + " " + Arrays.toString(vent));
+        Config.step(heat, vent, false, 1, -40, -40, 140, false);
+        assertEquals("[140, 55, 50] [-40, 80, 85]", Arrays.toString(heat) + " " + Arrays.toString(vent));
+    }
+    @Test public void aUnitSwitchKeepsEveryLevelInTheRange() {
+        // Ventilation at 138, 139 and 140 °F rounds to 59, 59 and 60 °C: spaced from Low, High would be 61 °C.
+        int[] heat = {13, 10, 7}, vent = {59, 59, 60};
+        Config.fit(heat, vent, -40, 60, false);
+        assertEquals("[13, 10, 7] [58, 59, 60]", Arrays.toString(heat) + " " + Arrays.toString(vent));
+        Config c = config();
+        for (int i = 0; i < 3; i++) c.set("ventDriver" + (i + 1) + "At", Integer.toString(vent[i] * 10));
+        // Heat at -38, -39 and -40 °F rounds to -39, -39 and -40 °C.
+        heat = new int[]{-39, -39, -40}; vent = new int[]{21, 24, 27};
+        Config.fit(heat, vent, -40, 60, true);
+        assertEquals("[-38, -39, -40] [21, 24, 27]", Arrays.toString(heat) + " " + Arrays.toString(vent));
+        // Levels that rounding left apart stay where they are.
+        heat = new int[]{13, 10, 7}; vent = new int[]{21, 24, 27};
+        Config.fit(heat, vent, -40, 60, true);
+        assertEquals("[13, 10, 7] [21, 24, 27]", Arrays.toString(heat) + " " + Arrays.toString(vent));
+    }
+    @Test public void aUnitSwitchMovesTheHeatOnlyWhenTheVentilationHasNoRoomAbove() {
+        // Rounding brought Low heat onto Low ventilation: the ventilation moves up.
+        int[] heat = {22, 20, 18}, vent = {22, 24, 27};
+        Config.fit(heat, vent, -40, 60, true);
+        assertEquals("[22, 20, 18] [23, 24, 27]", Arrays.toString(heat) + " " + Arrays.toString(vent));
+        // Heat saved at the top of the range, over its ventilation, in either unit: the heat moves down.
+        heat = new int[]{60, 59, 58}; vent = new int[]{58, 59, 60};
+        Config.fit(heat, vent, -40, 60, true);
+        assertEquals("[57, 56, 55] [58, 59, 60]", Arrays.toString(heat) + " " + Arrays.toString(vent));
+        heat = new int[]{140, 138, 136}; vent = new int[]{136, 138, 140};
+        Config.fit(heat, vent, -40, 140, true);
+        assertEquals("[137, 136, 135] [138, 139, 140]", Arrays.toString(heat) + " " + Arrays.toString(vent));
+        // A seat with heat only keeps its heat at the top.
+        heat = new int[]{60, 59, 58}; vent = new int[]{58, 59, 60};
+        Config.fit(heat, vent, -40, 60, false);
+        assertEquals("[60, 59, 58] [58, 59, 60]", Arrays.toString(heat) + " " + Arrays.toString(vent));
+    }
     @Test public void theNewKeysAreCheckedLikeTheOthers() {
         Config c = config("driver2At", "-50", "passenger3", "true", "ventDriver1At", "290", "ventPassenger2", "true", "wheelAt", "600");
         assertEquals(-50, c.number("driver2At")); assertTrue(c.checked("passenger3")); assertEquals(290, c.number("ventDriver1At"));
