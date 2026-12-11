@@ -180,6 +180,7 @@ mv() {
         result = self.run_hook("postinstall.sh", APPS_FAIL="1")
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertIn("WARN: the apps aren't installed yet", result.stdout)
+        self.assertNotIn("Tilepad and Tweaks installed.", result.stdout)
         self.assertTrue((self.base / "system/app/Tilepad.apk").exists())
 
     def test_update_does_not_restore_tweaks_or_remove_either_apk(self):
@@ -510,6 +511,108 @@ mv() {
         self.assertTrue((self.base / "system/app/Tilepad.apk").exists())
         self.assertTrue((self.base / "system/app/TilepadTweaks.apk").exists())
 
+
+
+class ForeignApps(unittest.TestCase):
+    """The real install_apps (common.sh) against a stand-in pm: another build of Tilepad signed with a
+    different key, as forks and builds from source are."""
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="tilepad-apps-")
+        self.addCleanup(self.tmp.cleanup)
+        self.base = Path(self.tmp.name)
+        for folder in ("system/app", "data/app", "pm", "package/app"):
+            (self.base / folder).mkdir(parents=True, exist_ok=True)
+        (self.base / "package/app/Tilepad.apk").write_bytes(b"ours")
+        (self.base / "package/app/Tweaks.apk").write_bytes(b"ours tweaks")
+
+    def registered(self, name, signer, code):
+        (self.base / "pm" / name).write_text(f"{signer} {code}\n")
+
+    def run_apps(self):
+        common = (ROOT / "nemesis-package/scripts/common.sh").read_text()
+        self.assertIn("        /system/*)\n", common)
+        common = common.replace("        /system/*)\n", '        "$FIXTURE"/system/*)\n')
+        remove = (ROOT / "nemesis-package/scripts/remove.sh").read_text()
+        script = self.base / "apps.sh"
+        # pm/<name> holds "<signer> <codePath>"; Android keeps a /system app registered until boot.
+        script.write_text(common + "\n" + remove + r"""
+export PATH="$HOST_PATH"
+HERE="$FIXTURE/package"; DEX="$HERE/app/Tilepad.apk"; TWEAKSDEX="$HERE/app/Tweaks.apk"
+APPS="com.tilepad:$DEX com.tilepad.tweaks:$TWEAKSDEX"
+log() { echo "$*"; }
+toast() { echo "TOAST $*"; }
+android_up() { true; }
+android_env() { :; }
+stop_app() { :; }
+same_file() { cmp -s "$1" "$2"; }
+in_stock() { [ -f "$1" ] && [ ! -f "$1.lp" ]; }
+system_rw() { :; }
+system_restore() { :; }
+name_of() { case "$1" in *Tweaks.apk) echo com.tilepad.tweaks ;; *) echo com.tilepad ;; esac; }
+dumpsys() { [ -f "$FIXTURE/pm/$2" ] || return 0; read S C < "$FIXTURE/pm/$2"; echo "  Package [$2] (41a2):"; echo "    userId=10050"; echo "    codePath=$C"; }
+pm() {
+    case "$1" in
+        path) [ -f "$FIXTURE/pm/$2" ] && { read S C < "$FIXTURE/pm/$2"; echo "package:$C"; } ;;
+        install)
+            N=$(name_of "$3")
+            if [ -f "$FIXTURE/pm/$N" ]; then read S C < "$FIXTURE/pm/$N"; [ "$S" = ours ] || { echo "Failure [INSTALL_PARSE_FAILED_INCONSISTENT_CERTIFICATES]"; return; }; fi
+            echo "ours $3" > "$FIXTURE/pm/$N"; echo Success ;;
+        uninstall)
+            read S C < "$FIXTURE/pm/$2"
+            case "$C" in /system/*|"$FIXTURE"/system/*) echo "Failure [DELETE_FAILED_INTERNAL_ERROR]"; return ;; esac
+            rm -f "$FIXTURE/pm/$2" "$C"; echo Success ;;
+    esac
+}
+install_apps
+""")
+        env = dict(os.environ, FIXTURE=str(self.base), HOST_PATH=os.environ["PATH"])
+        return subprocess.run(["sh", str(script)], env=env, capture_output=True, text=True)
+
+    def test_another_build_in_data_app_is_uninstalled_and_ours_installed(self):
+        fork = self.base / "data/app/com.tilepad-1.apk"
+        fork.write_bytes(b"fork")
+        self.registered("com.tilepad", "fork", fork)
+        result = self.run_apps()
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn("uninstalled the other build of com.tilepad", result.stdout)
+        self.assertNotIn("TOAST", result.stdout)
+        self.assertTrue((self.base / "pm/com.tilepad").read_text().startswith("ours "))
+        self.assertTrue((self.base / "pm/com.tilepad.tweaks").read_text().startswith("ours "))
+
+    def test_another_builds_system_copy_is_removed_and_a_restart_asked_for(self):
+        fork = self.base / "system/app/Tilepad.apk"
+        fork.write_bytes(b"fork")
+        self.registered("com.tilepad", "fork", fork)
+        result = self.run_apps()
+        self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+        self.assertFalse(fork.exists())
+        self.assertIn("TOAST Tilepad removed another build of Tilepad", result.stdout)
+        # Tweaks isn't held up by the launcher.
+        self.assertTrue((self.base / "pm/com.tilepad.tweaks").read_text().startswith("ours "))
+
+    def test_a_system_copy_already_gone_still_asks_for_a_restart(self):
+        # pm path may not list it, but Android holds it until boot.
+        self.registered("com.tilepad", "fork", self.base / "system/app/Tilepad.apk")
+        result = self.run_apps()
+        self.assertEqual(1, result.returncode)
+        self.assertIn("Restart the head unit to finish installing", result.stdout)
+
+    def test_a_copy_only_livepatch_shows_isnt_touched_and_says_so(self):
+        fork = self.base / "system/app/Tilepad.apk"
+        fork.write_bytes(b"fork")
+        (self.base / "system/app/Tilepad.apk.lp").write_bytes(b"")
+        self.registered("com.tilepad", "fork", fork)
+        result = self.run_apps()
+        self.assertEqual(1, result.returncode)
+        self.assertTrue(fork.exists())
+        self.assertIn("TOAST Another build of Tilepad, signed by someone else, is on this car", result.stdout)
+
+    def test_ours_already_installed_is_left_alone(self):
+        self.registered("com.tilepad", "ours", self.base / "package/app/Tilepad.apk")
+        self.registered("com.tilepad.tweaks", "ours", self.base / "package/app/Tweaks.apk")
+        result = self.run_apps()
+        self.assertEqual(0, result.returncode)
+        self.assertNotIn("installed", result.stdout)
 
 if __name__ == "__main__":
     unittest.main()

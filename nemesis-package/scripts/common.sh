@@ -160,20 +160,68 @@ app_current() {
     WHERE=${WHERE#package:}
     [ -n "$WHERE" ] && same_file "$2" "$WHERE"
 }
-# Installs or updates whichever of the two apps isn't this package's. Needs Android up.
+# Where Android has package $1 (its codePath), even one pm path doesn't list.
+app_code_path() {
+    dumpsys package "$1" 2>/dev/null | while read LINE; do
+        case "$LINE" in codePath=*) echo "${LINE#codePath=}"; break ;; esac
+    done
+}
+# Forks and builds from source keep the package names but are signed with another key, and Android
+# won't install ours over them. Removes the other build of package $1: 0 if it's gone, so ours can
+# go on. One in /system stays Android's until the next boot (APPS_FOREIGN=reboot), and one only a
+# LivePatch package shows there can't be removed (APPS_FOREIGN=stuck). Needs remove.sh.
+remove_foreign_app() {
+    CODE=$(app_code_path "$1")
+    log "apps: $1 on the car (${CODE:-path unknown}) is another build, signed with a different key; removing it"
+    case "$CODE" in
+        /system/*)
+            stop_app
+            for F in "$CODE" "${CODE%.apk}.odex"; do
+                [ -f "$F" ] && in_stock "$F" && { remove_stock_files "$F" || { APPS_FOREIGN=stuck; return 1; }; }
+            done
+            if [ -f "$CODE" ]; then
+                log "apps: FAILED: $CODE is shown by a LivePatch package and can't be removed"
+                APPS_FOREIGN=stuck
+            else
+                [ "$APPS_FOREIGN" = stuck ] || APPS_FOREIGN=reboot
+            fi
+            return 1 ;;
+    esac
+    GONE=$(pm uninstall "$1" 2>&1)
+    case "$GONE" in
+        *Success*) log "apps: uninstalled the other build of $1"; return 0 ;;
+        *) log "apps: FAILED to uninstall the other build of $1: $GONE"; APPS_FOREIGN=stuck; return 1 ;;
+    esac
+}
+# Installs or updates whichever of the two apps isn't this package's. Needs Android up. When they
+# can't be installed, says why on screen.
 install_apps() {
     android_up || { log "apps: Android isn't up; Tilepad installs its apps when it next starts"; return 1; }
     android_env
-    APPS_OK=0
+    APPS_OK=0 APPS_FOREIGN=
     for APP in $APPS; do
         NAME=${APP%%:*} APK=${APP#*:}
         app_current "$NAME" "$APK" && continue
         OUT=$(pm install -r "$APK" 2>&1)
+        # Twice: an update of another build's /system copy is uninstalled first, then the copy.
+        for TRY in 1 2; do
+            case "$OUT" in
+                *INCONSISTENT_CERTIFICATES*|*UPDATE_INCOMPATIBLE*)
+                    remove_foreign_app "$NAME" && OUT=$(pm install -r "$APK" 2>&1) ;;
+            esac
+        done
         case "$OUT" in
             *Success*) log "apps: installed $NAME" ;;
             *) log "apps: FAILED to install $NAME: $OUT"; APPS_OK=1 ;;
         esac
     done
+    if [ "$APPS_OK" != 0 ]; then
+        case "$APPS_FOREIGN" in
+            reboot) toast "Tilepad removed another build of Tilepad, signed by someone else. Restart the head unit to finish installing Tilepad." ;;
+            stuck) toast "Another build of Tilepad, signed by someone else, is on this car and Tilepad couldn't remove it. Uninstall it, restart the head unit and install Tilepad again." ;;
+            *) toast "Tilepad couldn't install its apps. Restart the head unit; if Tilepad still won't open, NEMESIS's log says why." ;;
+        esac
+    fi
     return $APPS_OK
 }
 # Removes both apps and their data (a real uninstall).
