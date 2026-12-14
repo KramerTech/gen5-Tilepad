@@ -14,7 +14,7 @@ import java.util.Scanner;
  * there is one, else the file, unless the file has a mount of its own.
  */
 final class StockHashes {
-    static final String RECORD = "/data/nemesis/backup/tilepad/status/stock.properties";
+    static final String RECORD = "/data/nemesis/tilepad/status/stock.properties";
     private StockHashes() { }
     static String sha256(String path) throws Exception {
         Properties recorded = new Properties();

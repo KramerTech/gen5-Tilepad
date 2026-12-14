@@ -51,7 +51,7 @@ remove_tilepad() {
         rm -f "$ADB_MARK"
     fi
 
-    rm -rf "$BACKUP"
+    rm -rf "$BACKUP" "$LIVE"
 
     # Install staging and rollback copies (postinstall refuses to run again while a failed
     # rollback's copies are there), and the dex cache the restore command may have recreated.

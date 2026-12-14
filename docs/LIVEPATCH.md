@@ -97,7 +97,7 @@ has no `sed`, `awk` or `busybox`, and it must exit 10 when the layout is already
   (`Platform.replaced`), and a tweak is in effect when its package is installed and each target is
   mounted or farmed.
 - Precondition runs in the app without root, so the root runtime writes the vehicle files' stock
-  hashes for each boot into `/data/nemesis/backup/tilepad/status/stock.properties`, and the app
+  hashes for each boot into `/data/nemesis/tilepad/status/stock.properties`, and the app
   uses them (`StockHashes`).
 
 ## Moving from 1.3

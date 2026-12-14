@@ -133,9 +133,7 @@ public final class TweaksRuntime {
             Properties stock = new Properties();
             stock.setProperty("boot", Platform.boot());
             for (String path : VEHICLE_FILES) stock.setProperty(path, Platform.stockHash(path));
-            File file = new File(Platform.LIVE, "stock.properties");
-            Files.store(file, stock);
-            Platform.LIVE.setReadable(true, false); Platform.LIVE.setExecutable(true, false); file.setReadable(true, false);
+            Platform.publish("stock.properties", stock);
         } catch (Exception e) {
             System.err.println("tweaks: stock hashes: " + e);
             // Without this boot's record, Precondition and the heaters refuse a mounted vehicle file.

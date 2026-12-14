@@ -56,6 +56,7 @@ public class Platform {
  public static final String HOME = STATE.getPath();
  public static final LivePatchTweaks.Car PACKAGES = null;
  public static String stockHash(String path) { return ""; }
+ public static void publish(String name, Properties p) {}
  public static Set<String> livePatchOutputs() { return new HashSet<>(); }
  public static String boot = "boot-1";
  public static double tempC = 30.0;
