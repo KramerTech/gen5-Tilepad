@@ -31,7 +31,7 @@ public class TileSlotsTest {
         assertEquals(6, (int) s.get("core:tweaks")); assertEquals(7, (int) s.get("core:reboot"));
         assertEquals(3, (int) s.get("core:chargeport")); assertEquals(11, (int) s.get("core:ventpassenger"));
     }
-    @Test public void placedTilesStayPutWithGapsAndANewOneTakesTheFirstFreeSquare() {
+    @Test public void placedTilesStayPutWithGapsAndOneShownAgainTakesTheFirstFreeSquare() {
         List<TileSpec> tiles = new ArrayList<>();
         tiles.add(TileSpec.core(TileSpec.Kind.WIFI).withSlot(17));
         tiles.add(TileSpec.core(TileSpec.Kind.TWEAKS).withSlot(4));
@@ -39,7 +39,13 @@ public class TileSlotsTest {
         tiles.add(sc("b"));
         Map<String, Integer> s = TileSlots.place(tiles, 6, 2);
         assertEquals(17, (int) s.get("core:wifi")); assertEquals(4, (int) s.get("core:tweaks")); assertEquals(3, (int) s.get("sc:com.example/.a"));
-        assertEquals(5, (int) s.get("sc:com.example/.b"));
+        assertEquals(0, (int) s.get("sc:com.example/.b"));
+        // With page one full, the first hole on a later page, not after the last tile.
+        List<TileSpec> full = new ArrayList<>();
+        for (int i = 0; i < 12; i++) full.add(sc("p" + i).withSlot(i));
+        full.add(sc("late").withSlot(15));
+        full.add(TileSpec.core(TileSpec.Kind.WIFI));
+        assertEquals(12, (int) TileSlots.place(full, 6, 2).get("core:wifi"));
     }
     @Test public void twoTilesNeverShareASquare() {
         List<TileSpec> tiles = Arrays.asList(sc("a").withSlot(3), sc("b").withSlot(3));

@@ -9,10 +9,11 @@ import java.util.Set;
 
 /**
  * Where each shown tile goes. A tile keeps its slot; two tiles never share one (the first listed keeps
- * it). An unplaced tile (new, restored, or every tile of a layout saved before slots) goes where
- * Tilepad has always put it: a system tile into the block on the left of page one, in the order
- * present (TileSpec.BLOCK); anything else into the first free square beside the block, then on later
- * pages, then any hole left in the block. So a layout from before slots comes back exactly as it was.
+ * it). A tile without one among tiles that have theirs (a system tile shown again, or one that lost a
+ * shared square) takes the first free square: page one's top row from the left, and on. A layout
+ * saved before slots, where no tile has one, comes back exactly as Tilepad always laid it out: system
+ * tiles into the block on the left of page one, in the order present (TileSpec.BLOCK); anything else
+ * into the first free square beside the block, then on later pages, then any hole left in the block.
  * A page left with no tiles is dropped and the pages after it move back one.
  */
 final class TileSlots {
@@ -26,6 +27,15 @@ final class TileSlots {
         for (TileSpec tile : tiles) {
             if (tile.slot >= 0 && taken.add(tile.slot)) out.put(tile.id, tile.slot);
             else unplaced.add(tile);
+        }
+        if (unplaced.size() < tiles.size()) {
+            for (TileSpec tile : unplaced) {
+                int slot = 0;
+                while (taken.contains(slot)) slot++;
+                taken.add(slot);
+                out.put(tile.id, slot);
+            }
+            return compact(out, cols * rows);
         }
         boolean block = cols > BLOCK_COLS && rows >= 2;
         if (block) {
