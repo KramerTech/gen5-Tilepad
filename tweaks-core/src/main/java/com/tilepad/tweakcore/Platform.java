@@ -240,6 +240,10 @@ public final class Platform {
     public static void initialize() throws Exception {
         if (!STATE.isDirectory() && !STATE.mkdirs()) throw new IOException("Cannot create tweak state");
         exec("chmod", "0700", STATE.getPath());
+        // stockHash's copies left by a process that was killed (another's may be in use: an hour's margin)
+        File[] copies = STATE.listFiles();
+        if (copies != null) for (File f : copies)
+            if (f.getName().startsWith(".stock-") && f.lastModified() < System.currentTimeMillis() - 3600000) f.delete();
     }
     /**
      * What a tweak started this drive, for Tweaks' cards: "<key>=<values>" lines in the readable status
@@ -271,14 +275,16 @@ public final class Platform {
      * The SHA-256 of a /system file as the firmware ships it. Under another package's LivePatch output
      * that is NEMESIS's copy of the stock file underneath (`nemesis livepatch stock`), so a gate checks
      * the firmware, not the patched copy. Other packages' patches to the vehicle and projection files
-     * change methods Tilepad doesn't call (docs/LIVEPATCH.md).
+     * change methods Tilepad doesn't call (docs/LIVEPATCH.md). Each call copies to a file of its own:
+     * NEMESIS rewrites the destination in place, and the runtime, the gates in Tweaks' commands and the
+     * reports all hash at once at boot, so a shared name gave one a half-written copy or none (#83).
      */
     public static String stockHash(String path) throws Exception {
         if (!replaced(path)) return Files.hash(new File(path));
         return underlyingStockHash(path);
     }
     private static String underlyingStockHash(String path) throws Exception {
-        File copy = new File(STATE, ".stock-" + new File(path).getName());
+        File copy = File.createTempFile(".stock-" + new File(path).getName() + "-", null, STATE);
         try {
             exec(LivePatchTweaks.NEMESIS, "livepatch", "stock", path, copy.getPath());
             return Files.hash(copy);

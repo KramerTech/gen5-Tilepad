@@ -146,6 +146,8 @@ final class UsbReport {
             .append("\nuptime=").append(capture(new Capture() { @Override public String run() throws Exception { return new String(Files.read(new File("/proc/uptime")), "UTF-8").trim(); } }))
             .append("\n\n[runtime.properties] what the tweaks service recorded as this boot began\n")
             .append(capture(new Capture() { @Override public String run() throws Exception { return new String(Files.read(new File(Platform.STATE, "runtime.properties")), "UTF-8"); } }))
+            .append("\n[stock.properties] the vehicle files' stock hashes the app reads this boot\n")
+            .append(capture(new Capture() { @Override public String run() throws Exception { return new String(Files.read(new File(Platform.LIVE, "stock.properties")), "UTF-8"); } }))
             .append("\n[settings] Home excluded\n");
         for (String key : new TreeSet<>(config.values.stringPropertyNames()))
             if (!key.startsWith("home")) state.append(key).append('=').append(config.values.getProperty(key)).append('\n');
