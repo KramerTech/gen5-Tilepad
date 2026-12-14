@@ -1,7 +1,9 @@
 package com.tilepad;
 
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
@@ -9,7 +11,12 @@ import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 
-/** Outline icons drawn on a 24-unit grid with a 2-unit round stroke, tintable by color. */
+/**
+ * Outline icons drawn on a 24-unit grid with a 2-unit round stroke, tintable by color. KitKat's
+ * hardware renderer draws a path at its own size and stretches the result, so the grid scaled up to
+ * an icon came out blurry: each icon is drawn in software at its size in pixels, kept until it
+ * changes, and copied to the screen 1:1.
+ */
 final class Glyph extends Drawable {
     enum Kind {
         WIFI, WIFI_OFF, BATTERY_HEAT, TERMINAL, BUG, CAR, REBOOT, PLUS, MINUS, PENCIL, SEARCH, BACK,
@@ -24,6 +31,12 @@ final class Glyph extends Drawable {
     private final int size;
     private int color;
     private int signal = 3;
+    private final Paint blit = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private final Matrix matrix = new Matrix();
+    private final float[] values = new float[9];
+    private Bitmap cache;
+    private Kind cacheKind;
+    private int cacheColor, cacheSignal;
 
     Glyph(Kind kind, int color, int intrinsicSize) {
         this.kind = kind;
@@ -57,9 +70,31 @@ final class Glyph extends Drawable {
 
     @Override public void draw(Canvas canvas) {
         Rect b = getBounds();
-        float side = Math.min(b.width(), b.height());
+        // The canvas's own scale (an ImageView fitting the icon to its size), so the copy is in device pixels.
+        canvas.getMatrix(matrix); matrix.getValues(values);
+        float zoom = (float) Math.hypot(values[Matrix.MSCALE_X], values[Matrix.MSKEW_Y]);
+        if (!(zoom > 0)) zoom = 1;
+        int w = Math.round(b.width() * zoom), h = Math.round(b.height() * zoom);
+        if (w <= 0 || h <= 0) return;
+        if (cache == null || cache.getWidth() != w || cache.getHeight() != h) {
+            cache = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); cacheKind = null;
+        }
+        if (cacheKind != kind || cacheColor != color || cacheSignal != signal) {
+            cache.eraseColor(0);
+            paint(new Canvas(cache), w, h);
+            cacheKind = kind; cacheColor = color; cacheSignal = signal;
+        }
         canvas.save();
-        canvas.translate(b.left + (b.width() - side) / 2f, b.top + (b.height() - side) / 2f);
+        canvas.translate(b.left, b.top);
+        canvas.scale(1 / zoom, 1 / zoom);
+        canvas.drawBitmap(cache, 0, 0, blit);
+        canvas.restore();
+    }
+
+    private void paint(Canvas canvas, int width, int height) {
+        float side = Math.min(width, height);
+        canvas.save();
+        canvas.translate((width - side) / 2f, (height - side) / 2f);
         canvas.scale(side / 24f, side / 24f);
         stroke.setColor(color);
         fill.setColor(color);
@@ -233,7 +268,7 @@ final class Glyph extends Drawable {
         canvas.drawPath(path, stroke);
     }
 
-    @Override public void setAlpha(int alpha) { stroke.setAlpha(alpha); fill.setAlpha(alpha); }
-    @Override public void setColorFilter(ColorFilter filter) { stroke.setColorFilter(filter); fill.setColorFilter(filter); }
+    @Override public void setAlpha(int alpha) { blit.setAlpha(alpha); invalidateSelf(); }
+    @Override public void setColorFilter(ColorFilter filter) { blit.setColorFilter(filter); invalidateSelf(); }
     @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
 }
