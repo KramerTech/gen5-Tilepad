@@ -157,6 +157,22 @@ public final class LivePatchTweaks {
         boolean stopped() { return state.equals("failed") || state.equals("interrupted"); }
         @Override public String toString() { return seq + " " + state + " " + action + " " + id; }
     }
+    /**
+     * A failed job's reason when NEMESIS's dex engine (porter.jar) couldn't even start: every tweak, and
+     * every other package that patches an app, fails the same way until NEMESIS is reinstalled (#80).
+     */
+    static final String ENGINE_BROKEN = "NEMESIS's LivePatch engine isn't working on this head unit, so it can't build this "
+        + "tweak's patch. Reinstall NEMESIS from its USB update package, then switch this tweak off and on again.";
+    /** Whether the end of a package's LivePatch log shows the engine failing to load (NEMESIS logs/livepatch-<id>.log). */
+    static boolean engineBroken(File log) {
+        try (java.io.RandomAccessFile f = new java.io.RandomAccessFile(log, "r")) {
+            long from = Math.max(0, f.length() - 8192);
+            byte[] b = new byte[(int) (f.length() - from)];
+            f.seek(from); f.readFully(b);
+            String tail = new String(b, "UTF-8");
+            return tail.contains("porter/Main") || tail.contains("porter.Main");
+        } catch (IOException none) { return false; }
+    }
     static List<Job> jobs(File queue) {
         List<Job> out = new ArrayList<>();
         File[] list = queue.listFiles();
@@ -171,6 +187,8 @@ public final class LivePatchTweaks {
                 String state = p.getProperty("state", "");
                 String reason = state.equals("failed") || state.equals("interrupted") ? lastLine(new File(queue, name.replace(".job", ".out"))) : "";
                 String id = p.getProperty("id", "");
+                if (reason.contains("porting failed") && engineBroken(new File(queue.getParentFile(), "logs/livepatch-" + id + ".log")))
+                    reason = ENGINE_BROKEN;
                 out.add(new Job(seq, p.getProperty("action", ""), id, state, reason, p.getProperty("name", id)));
             } catch (Exception unreadable) { }
         }
@@ -258,6 +276,7 @@ public final class LivePatchTweaks {
         String id = packageId(tweak), reason = "";
         for (Job j : queue) if (j.id.equals(id) && j.stopped() && j.action.equals("install"))
             reason = j.state.equals("interrupted") ? "NEMESIS's install of this tweak was interrupted by a restart. Tilepad queues it again when the head unit next starts."
+                : j.reason.equals(ENGINE_BROKEN) ? ENGINE_BROKEN
                 : "NEMESIS couldn't install this tweak" + (j.reason.isEmpty() ? "." : ": " + j.reason);
         return reason;
     }

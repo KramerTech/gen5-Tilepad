@@ -114,6 +114,20 @@ public class LivePatchTweaksTest {
         assertEquals(3, jobs.get(1).seq);
         assertTrue(jobs.get(1).waiting());
     }
+    @Test public void aPortThatFailsBecauseNemesisEngineWontLoadSaysToReinstallNemesis() throws Exception {
+        File queue = temp.newFolder("nemesis", "queue"), logs = temp.newFolder("nemesis", "logs");
+        Files.write(new File(queue, "00000001.job"), "action=install\nid=tilepad.consent\nstate=failed\n".getBytes("UTF-8"));
+        Files.write(new File(queue, "00000001.out"), "SystemUI: porting failed, see livepatch-tilepad.consent.log\n".getBytes("UTF-8"));
+        Files.write(new File(logs, "livepatch-tilepad.consent.log"), ("Unable to locate class 'porter/Main'\njava.lang.NoClassDefFoundError: porter/Main\n"
+            + "Caused by: java.lang.ClassNotFoundException: Didn't find class \"porter.Main\"\n").getBytes("UTF-8"));
+        List<LivePatchTweaks.Job> jobs = LivePatchTweaks.jobs(queue);
+        assertEquals(LivePatchTweaks.ENGINE_BROKEN, jobs.get(0).reason);
+        assertEquals(LivePatchTweaks.ENGINE_BROKEN, LivePatchTweaks.refusal("consent", true, jobs));
+        // Any other porting failure keeps NEMESIS's own words.
+        Files.write(new File(logs, "livepatch-tilepad.consent.log"), "SystemUI FAIL override SystemUI: no override for a()V\n".getBytes("UTF-8"));
+        assertEquals("NEMESIS couldn't install this tweak: SystemUI: porting failed, see livepatch-tilepad.consent.log",
+            LivePatchTweaks.refusal("consent", true, LivePatchTweaks.jobs(queue)));
+    }
     @Test public void applyQueuesOnlyTheSwitchedTweaksAndMovesTheZipIn() throws Exception {
         final File home = temp.newFolder("home2"), work = temp.newFolder("work");
         for (String t : new String[]{"consent", "nav", "popover"}) {

@@ -159,6 +159,13 @@ final class UsbReport {
         for (String key : new TreeSet<>(status.stringPropertyNames()))
             if (key.startsWith("status.") || key.startsWith("pending.")) state.append(key).append('=').append(status.getProperty(key).replace('\n', ' ')).append('\n');
         state.append("\n[livepatch] nemesis livepatch status\n").append(capture(new Capture() { @Override public String run() throws Exception { return Platform.exec(NEMESIS, "livepatch", "status"); } }));
+        // What a port needs before it can start: NEMESIS's dex engine, its own dalvik-cache, and room on /data (#80).
+        state.append("\n[packages] nemesis pkg-list: every installed NEMESIS package and its version\n")
+            .append(capture(new Capture() { @Override public String run() throws Exception { return Platform.exec(NEMESIS, "pkg-list"); } })).append('\n');
+        state.append("\n[livepatch engine] NEMESIS's dex engine, its cache and /data's free space\n");
+        for (final String[] command : new String[][]{{"ls", "-l", "/data/nemesis/livepatch/engine"},
+                {"ls", "-l", "/data/nemesis/livepatch/porter/dalvik-cache"}, {"df", "/data"}})
+            state.append(capture(new Capture() { @Override public String run() throws Exception { return Platform.exec(command); } })).append('\n');
         state.append("\n[queue] NEMESIS's jobs\n");
         for (LivePatchTweaks.Job j : Platform.PACKAGES.jobs()) state.append(j).append(j.reason.isEmpty() ? "" : ": " + j.reason).append('\n');
         state.append("\n[tweak packages] installed, with the Tilepad files each was built from\n");
