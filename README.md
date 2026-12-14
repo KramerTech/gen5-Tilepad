@@ -295,16 +295,17 @@ plug in a USB drive and tap **Capture Compatibility Log to USB**. Then attach th
 `tilepad-compat-….zip` from the drive to a
 [compatibility issue](https://github.com/KramerTech/gen5-Tilepad/issues/new?template=compatibility.md).
 The log holds the head unit's software version, file hashes, the firmware code the tweaks rely on,
-and numeric vehicle-equipment and battery readings. It doesn't hold your location, your Charge-Away Home or
-any personal names.
+and numeric vehicle-equipment and battery readings. It also holds everything a support log does
+(below), so a tweak that NEMESIS refused can be looked into from the same file. It doesn't hold your
+location, your Charge-Away Home, or media, call, contact, radio and driver-profile messages.
 
 **Reporting a problem.** If a tweak doesn't take effect, or something happens that shouldn't, save
 a log while the problem is still showing, or as soon as you notice it and before you turn the car
 off. Plug in a USB drive, open **Tweaks and Settings** → **Support** and tap **Save Log to USB**.
 Attach the `tilepad-log-….zip` from the drive to a
 [problem report](https://github.com/KramerTech/gen5-Tilepad/issues/new?template=problem.md) and
-say what you expected and what you saw instead. Besides everything the compatibility report holds,
-this log covers the last few minutes: what was on screen, which apps opened, the messages from the
+say what you expected and what you saw instead. Besides the firmware details, this log (and the
+compatibility log, which is the same log under a different name) covers the last few minutes: what was on screen, which apps opened, the messages from the
 right-hand panel and the startup screen, Tilepad's service log, and NEMESIS's state for each
 tweak's package (installed, queued or refused, and what LivePatch shows). Media, call, contact, radio and driver-profile messages are left out.
 

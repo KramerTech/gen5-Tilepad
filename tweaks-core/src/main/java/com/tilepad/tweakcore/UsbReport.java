@@ -26,14 +26,18 @@ final class UsbReport {
         } catch (Exception e) { return ""; }
     }
 
-    /** Collects the log and writes it to the USB drive; returns the file name. */
     /** The apps the file tweaks patch, with their APKs. */
     static final String[] PATCHED_APPS = {"/system/priv-app/SystemUI.apk", "/system/priv-app/SystemUI.odex", "/system/app/RightScreenHome.apk", "/system/app/RightScreenHome.odex"};
+    /**
+     * Collects the log and writes it to the USB drive; returns the file name. Both logs hold the same:
+     * support only names it for Support (dated) rather than a tweak's compatibility issue (one per
+     * firmware). A tweak NEMESIS refused needs its LivePatch log, which the support part carries (#80).
+     */
     static String save(Properties status, Config config, boolean support) throws Exception {
         String mount = usbMount();
         if (mount == null) throw new IOException("No USB drive found. Insert one and try again.");
         // First, while it's still on screen: what the head unit is doing as the owner asks for the log.
-        Map<String, byte[]> moment = support ? support(status, config) : Collections.<String, byte[]>emptyMap();
+        Map<String, byte[]> moment = support(status, config);
         Map<String, String> identity = new LinkedHashMap<>();
         identity.put("generated", new SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.US).format(new Date()));
         for (String name : CompatReport.PROPERTIES) identity.put(name, Platform.property(name));
@@ -88,7 +92,7 @@ final class UsbReport {
             for (File f : copied) {
                 // The stock file under a LivePatch output, as NEMESIS keeps it.
                 boolean replaced = outputs.contains(f.getPath()) || !LivePatch.mounted(f.getPath()).isEmpty();
-                File stockCopy = !replaced ? null : new File(Platform.STATE, ".compat-" + f.getName());
+                File stockCopy = !replaced ? null : File.createTempFile(".compat-" + f.getName() + "-", null, Platform.STATE);
                 try {
                     if (stockCopy != null) Platform.exec(LivePatchTweaks.NEMESIS, "livepatch", "stock", f.getPath(), stockCopy.getPath());
                     copy(zip, f.getPath().substring(1), stockCopy != null ? stockCopy : f);
