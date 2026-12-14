@@ -20,13 +20,6 @@ final class SlotGridMath {
         return new SlotGridMath(g.tile, gap, g.rows, g.cols, Math.max(1, width), stride, g.offsetX);
     }
 
-    /** The same rows and columns in a shorter height (room for the page dots): smaller tiles, the same slots. */
-    SlotGridMath within(int height) {
-        int t = Math.max(1, Math.min(tile, (Math.max(1, height) - gap * (rows - 1)) / rows));
-        int used = cols * t + (cols - 1) * gap;
-        return new SlotGridMath(t, gap, rows, cols, pageWidth, stride, Math.max(0, (pageWidth - used) / 2));
-    }
-
     int capacity() { return rows * cols; }
     int page(int slot) { return slot / capacity(); }
     int left(int slot) { return page(slot) * stride + left + slot % capacity() % cols * (tile + gap); }

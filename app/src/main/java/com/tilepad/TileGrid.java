@@ -1,9 +1,13 @@
 package com.tilepad;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Rect;
 import android.graphics.Canvas;
+import android.graphics.LinearGradient;
+import android.graphics.Shader;
 import android.graphics.Paint;
 import android.os.SystemClock;
 import android.view.MotionEvent;
@@ -11,6 +15,7 @@ import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.ViewParent;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.HorizontalScrollView;
 
 import java.util.ArrayList;
@@ -41,7 +46,7 @@ final class TileGrid extends ViewGroup {
         void onAdd(int slot);
     }
 
-    /** How long a dragged tile is held at an edge before the page turns, and before each turn after that. */
+    /** A dragged tile in an edge's highlight turns the page after TURN_DELAY, then again each TURN_AGAIN it stays. */
     private static final long TURN_DELAY = 500, TURN_AGAIN = 1000;
 
     /** The shown tiles, in slot order (the TUNE knob's order). */
@@ -51,7 +56,7 @@ final class TileGrid extends ViewGroup {
     private final List<TileView> adds = new ArrayList<>();
     private final Map<TileView, Integer> addSlots = new HashMap<>();
     private final Ui ui;
-    private final int gap, minTile, maxTile, slop, edge;
+    private final int gap, minTile, maxTile, slop, into;
     private Listener listener;
     private SlotGridMath math;
     /** Where the dragged tile started and the slot it's over now. */
@@ -59,11 +64,12 @@ final class TileGrid extends ViewGroup {
     private int viewportWidth, viewportHeight, stride, knobIndex = -1;
     /** The edge a dragged tile is held at: -1 left, 1 right, 0 neither. */
     private int turning;
-    /** Height kept free under the tiles for the page dots, when there is more than one page. */
-    final int dotsBand;
     private boolean editing, backgroundDown;
     private TileView dragging, pressedInEdit;
     private float touchX, touchY, downX, downY, grabX, grabY;
+    /** In edit mode, a touch on a tile that moves mostly sideways sooner than this is a page swipe, not a drag. */
+    private static final long SWIPE_MS = 180;
+    private long downAt;
     private ValueAnimator wobble;
 
     TileGrid(Context context, Ui ui) {
@@ -72,8 +78,7 @@ final class TileGrid extends ViewGroup {
         gap = ui.dp(16);
         minTile = ui.dp(150);
         maxTile = ui.dp(240);
-        edge = ui.dp(56);
-        dotsBand = ui.dp(28);
+        into = ui.dp(10);
         slop = ViewConfiguration.get(context).getScaledTouchSlop();
         setClipChildren(false);
         setChildrenDrawingOrderEnabled(true);
@@ -166,8 +171,6 @@ final class TileGrid extends ViewGroup {
         boolean placed = math != null && math.cols == full.cols && math.rows == full.rows;
         math = full;
         if (!placed) placeTiles();
-        // Room for the page dots, with the same rows and columns so no tile changes slot.
-        if (pages() > 1) math = full.within(height - dotsBand);
         syncAdds();
         int exact = MeasureSpec.makeMeasureSpec(math.tile, MeasureSpec.EXACTLY);
         for (int i = 0; i < getChildCount(); i++) getChildAt(i).measure(exact, exact);
@@ -261,13 +264,21 @@ final class TileGrid extends ViewGroup {
         if (!editing) return false;
         switch (ev.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
-                downX = touchX; downY = touchY;
+                downX = touchX; downY = touchY; downAt = ev.getEventTime();
                 pressedInEdit = tileAt(touchX, touchY);
-                // In edit mode a touch on a tile is a drag, not a scroll.
+                // The pages don't scroll until the move shows whether it's a swipe or a drag (below).
                 if (pressedInEdit != null) disallowParentIntercept();
                 break;
             case MotionEvent.ACTION_MOVE:
                 if (pressedInEdit != null && moved()) {
+                    // A quick sideways swipe turns the page, as it does outside edit mode. A press that
+                    // rests a moment first, or moves up or down, picks the tile up.
+                    if (ev.getEventTime() - downAt < SWIPE_MS && Math.abs(touchX - downX) > Math.abs(touchY - downY)) {
+                        pressedInEdit = null;
+                        ViewParent parent = getParent();
+                        if (parent != null) parent.requestDisallowInterceptTouchEvent(false);
+                        break;
+                    }
                     startDrag(pressedInEdit);
                     updateDrag();
                     return true;
@@ -338,12 +349,13 @@ final class TileGrid extends ViewGroup {
         tile.animate().scaleX(1.07f).scaleY(1.07f).alpha(0.94f).setDuration(120).start();
         disallowParentIntercept();
         invalidate();
+        redrawHost();
     }
 
     private void updateDrag() {
         if (dragging == null || math == null) return;
         float centerX = touchX - grabX + math.tile / 2f, centerY = touchY - grabY + math.tile / 2f;
-        int to = math.slotAt(centerX, centerY, pages());
+        int to = math.slotAt(centerX, centerY, dragPages());
         if (to != dragTo) {
             // The tile that was making way goes back, and the one in the new square makes way.
             List<TileView> moving = new ArrayList<>();
@@ -365,9 +377,13 @@ final class TileGrid extends ViewGroup {
             }
             layoutAdds();
         }
+        followFinger();
+        edgeTurn();
+    }
+
+    private void followFinger() {
         dragging.setTranslationX(touchX - grabX - dragging.getLeft());
         dragging.setTranslationY(touchY - grabY - dragging.getTop());
-        edgeTurn();
     }
 
     private void endDrag() {
@@ -386,6 +402,7 @@ final class TileGrid extends ViewGroup {
         dragging = null; dragFrom = dragTo = -1;
         turning = 0;
         removeCallbacks(turnPage);
+        redrawHost();
         int x = tile.getLeft() + Math.round(tile.getTranslationX()), y = tile.getTop() + Math.round(tile.getTranslationY());
         sortBySlot();
         place(tile, slots.get(tile));
@@ -403,34 +420,75 @@ final class TileGrid extends ViewGroup {
         @Override public void run() {
             if (dragging == null || turning == 0 || !(getParent() instanceof Scroll)) return;
             Scroll scroll = (Scroll) getParent();
-            scroll.showPage(scroll.currentPage() + turning);
+            scroll.turnTo(scroll.currentPage() + turning);
             postDelayed(this, TURN_AGAIN);
         }
     };
 
     /**
-     * A dragged tile held at the left or right edge turns one page after a moment, then one more for
-     * each further moment it stays, so the page next door can be reached without overshooting it.
+     * While a tile is dragged, each screen edge with a page beyond it is highlighted (Scroll): the gutter
+     * and {@code into} of the grid. Taking the tile into it, its edge a little past the grid's or the
+     * finger inside, brightens it, and the page turns after TURN_DELAY there. Another turn needs the
+     * tile taken out and back, or kept there TURN_AGAIN, so the pages never run on past the one wanted. The finger needn't reach the
+     * bezel, where sliding off the glass lifts it and drops the tile.
      */
     private void edgeTurn() {
         int side = 0;
-        if (dragging != null && getParent() instanceof HorizontalScrollView) {
-            HorizontalScrollView scroll = (HorizontalScrollView) getParent();
-            float x = touchX - scroll.getScrollX() + scroll.getPaddingLeft();
-            side = x < edge ? -1 : x > scroll.getWidth() - edge ? 1 : 0;
+        if (dragging != null && getParent() instanceof Scroll) {
+            Scroll scroll = (Scroll) getParent();
+            float shift = scroll.getPaddingLeft() - scroll.getScrollX();
+            float x = touchX + shift, tileLeft = touchX - grabX + shift, tileRight = tileLeft + math.tile;
+            float start = gridStart(scroll), end = gridEnd(scroll);
+            int page = scroll.currentPage();
+            if (page > 0 && (x < start + into || tileLeft < start - into / 2f)) side = -1;
+            else if (page < dragPages() - 1 && (x > end - into || tileRight > end + into / 2f)) side = 1;
         }
         if (side == turning) return;
         turning = side;
         removeCallbacks(turnPage);
         if (side != 0) postDelayed(turnPage, TURN_DELAY);
+        redrawHost();
     }
 
-    /** The pages slid under a still finger: the dragged tile stays under it. */
+    /**
+     * The pages the dragged tile can go to: not edit mode's blank page after the last when the tile is
+     * alone on that last page, since leaving would empty it and the drop would be put back (TileSlots.compact).
+     */
+    int dragPages() {
+        int pages = pages();
+        if (dragging == null || !editing || math.page(dragFrom) != pages - 2) return pages;
+        for (TileView tile : order)
+            if (tile != dragging && slots.containsKey(tile) && math.page(slots.get(tile)) == pages - 2) return pages;
+        return pages - 1;
+    }
+
+    boolean isDragging() { return dragging != null; }
+    /** The edge the dragged tile is in: -1 left, 1 right, 0 neither. */
+    int turningSide() { return turning; }
+    /** How far an edge's highlight reaches into the grid. */
+    int bandInto() { return into; }
+    /** The page's first column's left edge and last column's right edge, on the host's screen. */
+    float gridStart(View host) { return host.getPaddingLeft() + math.left(0); }
+    float gridEnd(View host) { return host.getPaddingLeft() + math.left(math.cols - 1) + math.tile; }
+    /** The host draws the highlights, so it's redrawn when they change. */
+    private void redrawHost() {
+        ViewParent parent = getParent();
+        if (parent instanceof View) ((View) parent).invalidate();
+    }
+
+    /**
+     * The pages slid under a still finger: the dragged tile stays under it. While a page turn slides
+     * by, only the tile follows: the square under it, and the tiles making way, wait for the page to
+     * settle (onTurned) instead of shuffling column by column as it passes.
+     */
     void onScrolled(int dx) {
         if (dragging == null || dx == 0) return;
         touchX += dx;
-        updateDrag();
+        if (getParent() instanceof Scroll && ((Scroll) getParent()).turning()) followFinger();
+        else updateDrag();
     }
+
+    void onTurned() { if (dragging != null) updateDrag(); }
 
     // ---- edit-mode wobble ----
 
@@ -479,14 +537,14 @@ final class TileGrid extends ViewGroup {
     /** Hosts the grid, tells it the page size before measuring, snaps to whole pages and draws the page dots. */
     static final class Scroll extends HorizontalScrollView {
         private final TileGrid grid;
-        private final Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final int radius, spacing;
+        private final Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG), band = new Paint();
+        private final int radius, spacing, lift;
         private boolean flung;
 
         Scroll(Context context, TileGrid grid, Ui ui) {
             super(context);
             this.grid = grid;
-            radius = ui.dp(4); spacing = ui.dp(18);
+            radius = ui.dp(3); spacing = ui.dp(18); lift = ui.dp(1);
             setFillViewport(true);
             setHorizontalScrollBarEnabled(false);
             setOverScrollMode(OVER_SCROLL_NEVER);
@@ -531,6 +589,36 @@ final class TileGrid extends ViewGroup {
             snap(velocityX > 0 ? 1 : -1);
         }
 
+        /** Blue at the screen's edge, fading to nothing inside. */
+        private void band(Canvas canvas, float left, float right, boolean leftEdge, boolean active) {
+            int strong = Ui.alpha(Ui.ACCENT, active ? 0.55f : 0.3f), faint = Ui.alpha(Ui.ACCENT, 0f);
+            band.setShader(new LinearGradient(leftEdge ? left : right, 0, leftEdge ? right : left, 0, strong, faint, Shader.TileMode.CLAMP));
+            canvas.drawRect(left, 0, right, getHeight(), band);
+        }
+
+        /** A dragged tile's page turn: quicker than smoothScrollTo's, so the tile is soon over the new page. */
+        private static final long TURN_MS = 160;
+        private ValueAnimator turn;
+        void turnTo(int page) {
+            int width = grid.pageStride();
+            if (width <= 0) return;
+            if (turn != null) turn.cancel();
+            turn = ValueAnimator.ofInt(getScrollX(), Math.max(0, Math.min(grid.pages() - 1, page)) * width).setDuration(TURN_MS);
+            turn.setInterpolator(new DecelerateInterpolator());
+            turn.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                @Override public void onAnimationUpdate(ValueAnimator animation) { scrollTo((Integer) animation.getAnimatedValue(), 0); }
+            });
+            turn.addListener(new AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(Animator animation) {
+                    if (turn != animation) return;
+                    turn = null;
+                    grid.onTurned();
+                }
+            });
+            turn.start();
+        }
+        boolean turning() { return turn != null; }
+
         int currentPage() {
             int width = grid.pageStride();
             return width <= 0 ? 0 : Math.round(getScrollX() / (float) width);
@@ -548,6 +636,8 @@ final class TileGrid extends ViewGroup {
         void showPage(int page) {
             int width = grid.pageStride();
             if (width <= 0) return;
+            // A drop or swipe takes over from a page turn still sliding.
+            if (turn != null) { ValueAnimator sliding = turn; turn = null; sliding.cancel(); }
             smoothScrollTo(Math.max(0, Math.min(grid.pages() - 1, page)) * width, 0);
         }
 
@@ -555,8 +645,17 @@ final class TileGrid extends ViewGroup {
             super.dispatchDraw(canvas);
             int pages = grid.pages();
             if (pages < 2) return;
+            // While a tile is dragged, the edges with a page beyond: brighter while the tile is in one.
+            if (grid.isDragging()) {
+                int page = currentPage();
+                float x = getScrollX();
+                if (page > 0) band(canvas, x, x + grid.gridStart(this) + grid.bandInto(), true, grid.turningSide() < 0);
+                if (page < grid.dragPages() - 1) band(canvas, x + grid.gridEnd(this) - grid.bandInto(), x + getWidth(), false, grid.turningSide() > 0);
+            }
             float cx = getScrollX() + getWidth() / 2f - (pages - 1) * spacing / 2f;
-            float cy = getPaddingTop() + grid.getHeight() - grid.dotsBand / 2f;
+            // In the bottom padding, under the tiles, so a second page doesn't shrink them. Raised a
+            // little into the grid's bottom edge, which the tiles' rounded corners leave mostly empty.
+            float cy = getPaddingTop() + grid.getHeight() + getPaddingBottom() / 2f - lift;
             int current = currentPage();
             for (int i = 0; i < pages; i++) {
                 dot.setColor(i == current ? Ui.ACCENT : Ui.LINE);

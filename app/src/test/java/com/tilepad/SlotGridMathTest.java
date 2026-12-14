@@ -25,10 +25,4 @@ public class SlotGridMathTest {
         // Past the last page: the last page's nearest square.
         assertEquals(11, m.slotAt(m.left(11) + 1280 * 3, m.top(11) + m.tile / 2f, 1));
     }
-    @Test public void roomForPageDotsKeepsEverySlot() {
-        SlotGridMath full = car(), dots = full.within(388 - 28);
-        assertEquals(full.rows, dots.rows); assertEquals(full.cols, dots.cols);
-        assertTrue(dots.tile < full.tile);
-        assertEquals(1, dots.page(12));
-    }
 }
