@@ -7,8 +7,8 @@ android {
         applicationId = "com.tilepad"
         minSdk = 19
         targetSdk = 19
-        versionCode = 228
-        versionName = "2.2.8"
+        versionCode = 229
+        versionName = "2.2.9"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_1_8
