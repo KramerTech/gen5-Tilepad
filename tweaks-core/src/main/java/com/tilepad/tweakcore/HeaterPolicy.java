@@ -59,6 +59,20 @@ public final class HeaterPolicy {
         return 0;
     }
     public static boolean wheel(Config c, double celsius) { return c.checked("wheel") && cold(celsius, c.number("wheelAt")); }
+    /**
+     * The wheel's request (IVRService 16) is dropped, though the call still returns, until the micom
+     * link is up: after a remote start the head unit boots with the car already on and can send it
+     * too early (#79). So the wheel is read back every WHEEL_CHECK_MS and the request resent while it
+     * reads off. An unreadable wheel isn't resent: a heater turned off by hand must stay off.
+     */
+    public static final long WHEEL_CHECK_MS = 2000, WHEEL_RESEND_MS = 6000, WHEEL_GIVE_UP_MS = 120000;
+    public enum WheelStep { ON, RESEND, WAIT, STILL_OFF, UNREAD }
+    /** What to do after reading the wheel (null when unreadable), ms since the first request and since the last. */
+    public static WheelStep wheelStep(Boolean on, long sinceFirst, long sinceLast) {
+        if (Boolean.TRUE.equals(on)) return WheelStep.ON;
+        if (sinceFirst >= WHEEL_GIVE_UP_MS) return on == null ? WheelStep.UNREAD : WheelStep.STILL_OFF;
+        return on != null && sinceLast >= WHEEL_RESEND_MS ? WheelStep.RESEND : WheelStep.WAIT;
+    }
     /** Whether a seat has any level switched on, so its car start (or its passenger's buckle) is worth checking. */
     public static boolean any(Config c, String seat) {
         for (int level = 1; level <= 3; level++) if (c.checked(seat + level)) return true;

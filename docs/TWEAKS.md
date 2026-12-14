@@ -211,6 +211,18 @@ The verified commands are `IUSMService` 213/214 for driver/passenger seats and
 6/7/8 for Low/Medium/High, not literal 1/2/3. An accepted Binder request is reported
 as a request; the app does not claim it proves physical heating.
 
+The wheel is the exception (#79). `VRService.sendCommand` drops the packet, logging
+`sendCommand::Micom is not initialized!!`, until the micom calls its `onMicomReady`,
+and the Binder call returns normally either way (the same on every archived image).
+After a remote start the head unit boots with the car already on, and the request can
+arrive before that. `IUSMService` has no such check, so the seats still heat. So the
+runtime reads the wheel back every 2 s, from the signals the launcher's wheel tile uses
+(`getSWRC_SteeringwheelHeatingSWInf` and the indicator it names). It resends the request
+every 6 s while the wheel reads off, and stops when it reads on or two minutes after the
+first request. The wheel is never resent while unreadable, so a wheel turned off by
+hand stays off. The status says "on" (with the number of requests when it took more
+than one) and the wheel's card is recorded only once the car reports it on.
+
 Automatic Ventilation keeps its own settings: a threshold and switch for each seat's
 Low, Medium and High (`ventDriver1At`…, `ventPassenger1At`…, `ventDriver1`…), stored in
 tenths of a degree Celsius, and its own display unit (`ventUnits`). Until they're saved

@@ -143,4 +143,17 @@ public class HeaterLevelsTest {
         for (String key : new String[]{"wheelAt", "driver1", "passenger3At"}) assertTrue(key, Config.isHeaterOption(key));
         for (String key : new String[]{"ventDriver1", "ventPassenger3At"}) assertTrue(key, Config.isVentilationOption(key));
     }
+    @Test public void theWheelIsResentWhileItReadsOffUntilTwoMinutesPass() {
+        // On as soon as the car reports it, even on the last check.
+        assertEquals(HeaterPolicy.WheelStep.ON, HeaterPolicy.wheelStep(true, 2000, 2000));
+        assertEquals(HeaterPolicy.WheelStep.ON, HeaterPolicy.wheelStep(true, 200000, 0));
+        // Off: a moment for the car to answer the last request, then again (a remote start's dropped request).
+        assertEquals(HeaterPolicy.WheelStep.WAIT, HeaterPolicy.wheelStep(false, 2000, 2000));
+        assertEquals(HeaterPolicy.WheelStep.RESEND, HeaterPolicy.wheelStep(false, 6000, 6000));
+        assertEquals(HeaterPolicy.WheelStep.WAIT, HeaterPolicy.wheelStep(false, 8000, 2000));
+        // Unreadable: never resent, so a wheel turned off by hand stays off.
+        assertEquals(HeaterPolicy.WheelStep.WAIT, HeaterPolicy.wheelStep(null, 60000, 60000));
+        assertEquals(HeaterPolicy.WheelStep.STILL_OFF, HeaterPolicy.wheelStep(false, 120000, 6000));
+        assertEquals(HeaterPolicy.WheelStep.UNREAD, HeaterPolicy.wheelStep(null, 120000, 120000));
+    }
 }

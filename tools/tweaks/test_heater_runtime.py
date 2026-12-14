@@ -66,6 +66,9 @@ public class Platform {
  public static int reads;
  public static int drvOpt = 6, astOpt = 6, wheelOpt = 1;
  public static boolean ignition = true;
+ /** The wheel heater: on once a request gets through; the first wheelDrops requests are dropped (#79), and wheelUnread makes it unreadable. */
+ public static boolean wheelHeats, wheelUnread;
+ public static int wheelDrops;
  public static final List<int[]> commands = new ArrayList<>();
  public static final Map<String, String> statuses = new LinkedHashMap<>();
  public static Firmware.Release vehicle() { return Firmware.SUPPORTED[0]; }
@@ -90,12 +93,20 @@ public class Platform {
   if (tx == usm.driverFitted) return drvOpt;
   if (tx == usm.passengerFitted) { if (astOpt < 0) throw new IOException("no reply"); return astOpt; }
   if (tx == usm.wheelFitted) return wheelOpt;
+  if (tx == usm.wheelInf || tx == usm.wheelStep1 || tx == usm.wheelStep2) {
+   if (wheelUnread) throw new IOException("no reply");
+   return tx == usm.wheelInf ? 1 : tx == usm.wheelStep1 && wheelHeats ? 1 : 0;
+  }
   throw new AssertionError("Unexpected integer tx: " + tx);
  }
  public static void command(String svc, String desc, int tx, int... vals) {
   commands.add(new int[]{tx, vals[0]});
+  if (tx == 16 && vals[0] == 1) { if (wheelDrops > 0) wheelDrops--; else wheelHeats = true; }
  }
- public static void status(String id, String msg) { statuses.put(id, msg); }
+ public static void status(String id, String msg) {
+  statuses.put(id, msg);
+  try (Writer w = new OutputStreamWriter(new FileOutputStream(new File(STATE, "status-" + id)), "UTF-8")) { w.write(msg); } catch (IOException e) { throw new UncheckedIOException(e); }
+ }
  /** What each tweak started this drive: "<id>.<key>" to its values; a null key starts a new drive's record. */
  public static final Map<String, String> started = new LinkedHashMap<>();
  public static void started(String id, String key, String value) {
@@ -136,10 +147,13 @@ public class HeaterRuntimeTest {
  static void boot(double tempC) {
   h.reset(); Platform.boot = "boot-" + ++boots; Platform.tempC = tempC; Platform.later.clear(); Platform.valid = true; Platform.reads = 0;
   Platform.drvOpt = 6; Platform.astOpt = 6; Platform.wheelOpt = 1; Platform.ignition = true; ClimateController.buckled = false;
+  Platform.wheelHeats = false; Platform.wheelUnread = false; Platform.wheelDrops = 0;
   Platform.commands.clear(); Platform.statuses.clear();
  }
  /** The service starts, sees the car on, and reads the temperature three seconds later. */
  static TweaksRuntime start() throws Exception { TweaksRuntime rt = newRuntime(); h.drain(); h.advance(3000); return rt; }
+ /** Time passing a second at a time, for timers that reschedule themselves. */
+ static void pass(long ms) { for (long t = 0; t < ms; t += 1000) h.advance(1000); }
  public static void main(String[] args) throws Exception {
   Platform.STATE.mkdirs();
   File heatWait = new File(Platform.STATE, "heaters-passenger"), ventWait = new File(Platform.STATE, "ventilation-passenger");
@@ -147,9 +161,12 @@ public class HeaterRuntimeTest {
   // 1. Automatic Heaters alone, cold: driver seat and wheel at once, the passenger seat once buckled. Nothing from Automatic Ventilation.
   boot(5.0); config("heaters", "true", "passenger", "true", "driverLevel", "2"); start();
   check(commands().equals("driver=7 wheel=1") && heatWait.isFile(), "1: heaters alone heat the driver seat and wheel, then wait for the passenger");
+  check(status("heaters").equals("Driver seat (2 Medium): request accepted. Steering wheel: turning on. Passenger seat: waiting for the front passenger to buckle up."), "1: waiting status");
   ClimateController.buckled = true; h.advance(1000);
   check(commands().equals("driver=7 wheel=1 passenger=8") && !heatWait.exists(), "1: the passenger seat heats once buckled");
-  check(status("heaters").equals("Driver seat (2 Medium): request accepted. Steering wheel: request accepted. Passenger seat (3 High, front passenger buckled up): request accepted."), "1: heaters status");
+  // The wheel is read back two seconds after its request, and its sentence in the status updated.
+  h.advance(1000);
+  check(status("heaters").equals("Driver seat (2 Medium): request accepted. Steering wheel: on. Passenger seat (3 High, front passenger buckled up): request accepted."), "1: heaters status");
   check(!Platform.statuses.containsKey("ventilation") && !ventWait.exists(), "1: ventilation off says and does nothing");
   // What each started, for Tweaks' cards: level, the temperature it read (tenths C) and the threshold it met.
   check("2 50 100".equals(Platform.started.get("heaters.driver")) && "50 100".equals(Platform.started.get("heaters.wheel"))
@@ -209,9 +226,9 @@ public class HeaterRuntimeTest {
 
   // 9. Both tweaks on, cold: Automatic Heaters does exactly what it does alone (1.), and nothing is ventilated.
   boot(5.0); config("heaters", "true", "passenger", "true", "driverLevel", "2", "ventilation", "true", "ventPassenger", "true"); start();
-  ClimateController.buckled = true; h.advance(1000);
+  ClimateController.buckled = true; h.advance(2000);
   check(commands().equals("driver=7 wheel=1 passenger=8"), "9: heaters unchanged with ventilation on");
-  check(status("heaters").equals("Driver seat (2 Medium): request accepted. Steering wheel: request accepted. Passenger seat (3 High, front passenger buckled up): request accepted."), "9: heaters status unchanged");
+  check(status("heaters").equals("Driver seat (2 Medium): request accepted. Steering wheel: on. Passenger seat (3 High, front passenger buckled up): request accepted."), "9: heaters status unchanged");
   check(status("ventilation").startsWith("Skipped this drive: it's cold enough for Automatic Heaters") && !ventWait.exists(), "9: ventilation stands back");
 
   // 10. Both on, warm: Automatic Heaters skips as it does alone (2.), and the seats are ventilated.
@@ -292,13 +309,33 @@ public class HeaterRuntimeTest {
   boot(33.0); Platform.valid = false; config("heaters", "true", "ventilation", "true"); start(); h.advance(9000);
   Platform.valid = true; h.advance(3000);
   check(commands().equals("driver=5") && status("heaters").startsWith("Skipped this drive: the outdoor temperature is above"), "13: both waited, then ventilation ran");
-  System.out.println("13 heater and ventilation runtime scenarios passed (mapped fixtures; no real vehicle writes)");
+  // 15. A remote start (#79): the head unit boots with the car on and the wheel's first requests are dropped. It's resent until it reads on.
+  boot(5.0); Platform.wheelDrops = 2; config("heaters", "true"); start();
+  check(commands().equals("driver=8 wheel=1") && status("heaters").equals("Driver seat (3 High): request accepted. Steering wheel: turning on."), "15: first request");
+  check(!Platform.started.containsKey("heaters.wheel"), "15: the wheel's card waits for the car to report it on");
+  pass(6000); check(commands().equals("driver=8 wheel=1 wheel=1"), "15: resent six seconds later");
+  pass(8000);
+  check(commands().equals("driver=8 wheel=1 wheel=1 wheel=1") && status("heaters").equals("Driver seat (3 High): request accepted. Steering wheel: on, after 3 requests."), "15: on after the third");
+  check("50 100".equals(Platform.started.get("heaters.wheel")), "15: started record " + Platform.started);
+  pass(60000); check(Platform.commands.size() == 4, "15: never resent once on, so turning it off by hand sticks");
+  // Never turns on: resent every six seconds for two minutes, then it says so.
+  boot(5.0); Platform.wheelDrops = 1000; config("heaters", "true"); start(); pass(120000);
+  check(Platform.commands.size() == 21 && status("heaters").equals("Driver seat (3 High): request accepted. Steering wheel: didn't turn on. The car still reported it off two minutes after the first of 20 requests."), "15: gave up");
+  pass(30000); check(Platform.commands.size() == 21, "15: and stops");
+  // Unreadable: one request, as before, never resent over a heater turned off by hand.
+  boot(5.0); Platform.wheelDrops = 1; Platform.wheelUnread = true; config("heaters", "true"); start(); pass(120000);
+  check(commands().equals("driver=8 wheel=1") && status("heaters").endsWith("Steering wheel: request sent, but the car didn't report whether the wheel turned on."), "15: unreadable");
+  // The car is turned off before the wheel comes on.
+  boot(5.0); Platform.wheelDrops = 1000; config("heaters", "true"); start(); pass(4000); Platform.ignition = false; pass(4000);
+  int sent = Platform.commands.size(); pass(30000);
+  check(Platform.commands.size() == sent && status("heaters").endsWith("Steering wheel: the car was turned off before it reported the wheel on."), "15: car turned off");
+  System.out.println("14 heater and ventilation runtime scenarios passed (mapped fixtures; no real vehicle writes)");
  }
 }
 """)
 
 production = ROOT / "tweaks-core/src/main/java/com/tilepad/tweakcore"
-names = ["Config", "Files", "Firmware", "HeaterPolicy", "TweaksRuntime", "VehicleLocation", "VentilationPolicy", "LivePatchTweaks", "WirelessFeatures", "SelfUpdate", "ZipProbe"]
+names = ["Config", "Files", "Firmware", "HeaterPolicy", "SeatClimate", "TweaksRuntime", "VehicleLocation", "VentilationPolicy", "LivePatchTweaks", "WirelessFeatures", "SelfUpdate", "ZipProbe"]
 classes = work / "classes"
 classes.mkdir()
 subprocess.run(

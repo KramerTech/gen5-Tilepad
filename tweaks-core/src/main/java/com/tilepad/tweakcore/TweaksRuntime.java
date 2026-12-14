@@ -330,9 +330,8 @@ public final class TweaksRuntime {
                                 && heat(outcome, "Driver seat (" + VentilationPolicy.levelName(driver) + ")", "com.hkmc.micom.usm", "com.hkmc.usm.IUSMService", Platform.vehicle().usm.driverHeat, HeaterPolicy.seatRequest(driver))) {
                                 heatedSeats.add("driver"); Platform.started("heaters", "driver", driver + " " + tenths + " " + c.number("driver" + driver + "At"));
                             }
-                            if (HeaterPolicy.wheel(c, temperature) && fitted(outcome, "Steering wheel", "wheel")
-                                && heat(outcome, "Steering wheel", "com.hkmc.vr", "com.hkmc.vr.IVRService", 16, 1))
-                                Platform.started("heaters", "wheel", tenths + " " + c.number("wheelAt"));
+                            if (HeaterPolicy.wheel(c, temperature) && fitted(outcome, "Steering wheel", "wheel"))
+                                beginWheel(outcome, drive, tenths + " " + c.number("wheelAt"));
                             heaterOutcome = outcome.toString();
                             // The passenger seat heats only for a buckled front passenger, now or later in this drive, when
                             // the car start is cold enough for one of its levels. Which one is decided when they buckle
@@ -351,6 +350,83 @@ public final class TweaksRuntime {
                 } catch (Exception e) { Platform.status("heaters", "Skipped this drive: " + e.getMessage()); }
             }
         }, 3000);
+    }
+    /**
+     * The steering wheel, read back and resent until the car reports it on (HeaterPolicy.wheelStep).
+     * Its sentence in the heaters' status starts as WHEEL_TURNING_ON and is replaced once that's settled.
+     */
+    private static final String WHEEL_TURNING_ON = "Steering wheel: turning on. ";
+    private String wheelSentence, wheelStarted, wheelError;
+    private int wheelDrive, wheelTries;
+    private long wheelFirst, wheelLast;
+    private boolean wheelSent, wheelWatching;
+    private final Runnable wheelWatch = new Runnable() { @Override public void run() { checkWheel(); } };
+    private void beginWheel(StringBuilder outcome, int drive, String started) {
+        wheelDrive = drive; wheelStarted = started; wheelTries = 0; wheelSent = false; wheelError = null;
+        wheelFirst = SystemClock.elapsedRealtime();
+        sendWheel();
+        wheelSentence = WHEEL_TURNING_ON; wheelWatching = true; outcome.append(wheelSentence);
+        handler.removeCallbacks(wheelWatch); handler.postDelayed(wheelWatch, HeaterPolicy.WHEEL_CHECK_MS);
+    }
+    private void sendWheel() {
+        wheelTries++; wheelLast = SystemClock.elapsedRealtime();
+        try { Platform.command("com.hkmc.vr", "com.hkmc.vr.IVRService", 16, SeatClimate.WHEEL_ON); wheelSent = true; }
+        catch (Exception e) { wheelError = e.getMessage(); } // The service is still starting: the next read decides.
+    }
+    private void checkWheel() {
+        try {
+            locked(new Action() {
+                @Override public void run() throws Exception {
+                    if (!wheelWatching) return;
+                    if (wheelDrive != heaterDrive) { wheelSays("Steering wheel: the car was turned off before it reported the wheel on. "); return; }
+                    long now = SystemClock.elapsedRealtime();
+                    switch (HeaterPolicy.wheelStep(wheelOn(), now - wheelFirst, now - wheelLast)) {
+                        case ON:
+                            Platform.started("heaters", "wheel", wheelStarted);
+                            wheelSays(wheelTries == 1 ? "Steering wheel: on. " : "Steering wheel: on, after " + wheelTries + " requests. ");
+                            return;
+                        case STILL_OFF:
+                            wheelSays("Steering wheel: didn't turn on. The car still reported it off two minutes after the first of " + wheelTries + " requests. ");
+                            return;
+                        case UNREAD:
+                            if (wheelSent) {
+                                Platform.started("heaters", "wheel", wheelStarted);
+                                wheelSays("Steering wheel: request sent, but the car didn't report whether the wheel turned on. ");
+                            } else wheelSays("Steering wheel: failed: " + wheelError + ". ");
+                            return;
+                        case RESEND: sendWheel(); break;
+                        case WAIT: break;
+                    }
+                    handler.postDelayed(wheelWatch, HeaterPolicy.WHEEL_CHECK_MS);
+                }
+            });
+        } catch (Exception e) { handler.postDelayed(wheelWatch, HeaterPolicy.WHEEL_CHECK_MS); }
+    }
+    /** Whether the wheel heats, from the same signals as the launcher's tile; null when unreadable. */
+    private static Boolean wheelOn() {
+        try {
+            Firmware.Usm u = Platform.vehicle().usm;
+            String service = "com.hkmc.micom.usm", descriptor = "com.hkmc.usm.IUSMService";
+            return SeatClimate.wheelOn(Platform.integer(service, descriptor, u.wheelInf),
+                Platform.integer(service, descriptor, u.wheelStep1), Platform.integer(service, descriptor, u.wheelStep2));
+        } catch (Exception e) { return null; }
+    }
+    /**
+     * Ends the watch with the wheel's last sentence, replacing the old one wherever the heaters' status
+     * carries it: the outcome, a passenger's wait, the status shown (trimmed when the wheel came last).
+     */
+    private void wheelSays(String sentence) throws IOException {
+        wheelWatching = false;
+        String old = wheelSentence.trim(); sentence = sentence.trim(); wheelSentence = sentence + " ";
+        heaterOutcome = heaterOutcome.replace(old, sentence);
+        File pending = new File(Platform.STATE, PASSENGER_FILE);
+        if (pending.isFile()) {
+            String saved = new String(Files.read(pending), "UTF-8");
+            Files.write(pending, saved.replace(old, sentence).getBytes("UTF-8"));
+        }
+        File status = new File(Platform.STATE, "status-heaters");
+        String shown = status.isFile() ? new String(Files.read(status), "UTF-8") : "";
+        if (shown.contains(old)) Platform.status("heaters", shown.replace(old, sentence).trim());
     }
     /** Present while the passenger seat waits for a buckled passenger: "<boot id> <temperature at the car start, tenths °C> <driver/wheel outcome>". */
     private static final String PASSENGER_FILE = "heaters-passenger";
