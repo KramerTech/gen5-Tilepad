@@ -24,11 +24,13 @@ import com.tilepad.tweakcore.Config;
 import com.tilepad.tweakcore.Platform;
 import com.tilepad.tweakcore.InstallScreen;
 import com.tilepad.tweakcore.SelfUpdate;
+import com.tilepad.tweaks.addon.Addons;
+import com.tilepad.tweaks.addon.PageHost;
 import java.util.*;
 import java.util.concurrent.*;
 
 /** Three independently scrolling panes, using the installed EV Settings assets when available. */
-public final class TweaksActivity extends Activity {
+public final class TweaksActivity extends Activity implements PageHost {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
     private Properties values = new Properties();
@@ -42,6 +44,8 @@ public final class TweaksActivity extends Activity {
             } }, "tweaks-reader");
         }
     }, new ThreadPoolExecutor.DiscardPolicy()); // work asked for after the screen closed is dropped
+    /** Pages that installed packages describe for themselves. */
+    private final Addons addons = new Addons(this);
     /** unavailable.<id> from one background compatibility audit after the settings load. */
     private final Properties audit = new Properties();
     private boolean audited;
@@ -57,7 +61,8 @@ public final class TweaksActivity extends Activity {
     private TextView stateView;
     /** The left pane and its divider, then the selected entry's panes. */
     private LinearLayout panes;
-    /** The left pane's entries, in the order of entries. */
+    /** The left pane as drawn: its entries, and the view of each. */
+    private List<TweakInfo> entries = new ArrayList<>();
     private final List<TextView> tabs = new ArrayList<>();
     private boolean preview, busy = true, ready;
     private String error;
@@ -86,16 +91,25 @@ public final class TweaksActivity extends Activity {
     private String removing;
     private final SettingsEdits edits = new SettingsEdits();
     private final Runnable saveFlush = new Runnable() { @Override public void run() { flushEdits(); } };
-    private int selected, bg, ink, muted, line, accent = 0xff00b5de;
-    private TweakInfo[] entries;
+    /** The left-pane entry shown, by id: package pages come and go with their packages. */
+    private String selected;
+    private int bg, ink, muted, line, accent = 0xff00b5de;
+    /** A left-pane entry was just chosen: the next render scrolls it fully into view. */
+    private boolean revealSelection;
     /** Problem text: the day red, and a lighter red at night, 4.5:1 or better on either page and in dialogs. */
     private int problemInk = 0xffb54b30;
+    /** The car can be plugged in (Platform.pluginVehicle); fixed for the car, so read once. Charge-Away shows only then. */
+    private boolean plugin;
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        // Fixed for the car, so the saved index keeps pointing at the same entry.
-        entries = TweakInfo.rail(Platform.pluginVehicle());
-        selected = getPreferences(0).getInt("selected", 0);
-        if (selected < 0 || selected >= entries.length) selected = 0;
+        plugin = Platform.pluginVehicle();
+        selected = getPreferences(0).getString("selectedId", null);
+        if (selected == null) {
+            // Saved by its place in the left pane before package pages could come and go.
+            TweakInfo[] fixed = TweakInfo.rail(plugin);
+            int at = getPreferences(0).getInt("selected", 0);
+            selected = fixed[at >= 0 && at < fixed.length ? at : 0].id;
+        }
         preview = (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0
             && (Build.HARDWARE.contains("ranchu") || Build.HARDWARE.contains("goldfish"))
             && getIntent().getBooleanExtra("design_preview", false);
@@ -105,7 +119,7 @@ public final class TweaksActivity extends Activity {
         try { stock = getPackageManager().getResourcesForApplication("com.hkmc.daudio.app.ev3"); } catch (Exception ignored) { }
         edits.reset(values); render(); refresh();
     }
-    @Override protected void onResume() { super.onResume(); resumed = true; if (ready && !busy && !edits.hasWork()) refresh(); main.post(liveRefresh); }
+    @Override protected void onResume() { super.onResume(); resumed = true; if (ready && !busy && !edits.hasWork()) refresh(); if (!preview) addons.load(); main.post(liveRefresh); }
     @Override public void onConfigurationChanged(Configuration config) { super.onConfigurationChanged(config); pictures.clear(); render(); }
     @Override protected void onPause() {
         resumed = false;
@@ -113,8 +127,17 @@ public final class TweaksActivity extends Activity {
         if (edits.hasWork()) flushEdits();
         super.onPause();
     }
-    @Override protected void onDestroy() { hideInstallPanel(); main.removeCallbacksAndMessages(null); pictures.clear(); worker.shutdown(); reader.shutdownNow(); super.onDestroy(); }
-    private int dp(float n) { return Math.round(n * getResources().getDisplayMetrics().density); }
+    @Override protected void onDestroy() { hideInstallPanel(); main.removeCallbacksAndMessages(null); pictures.clear(); worker.shutdown(); reader.shutdownNow(); addons.close(); super.onDestroy(); }
+    @Override public int dp(float n) { return Math.round(n * getResources().getDisplayMetrics().density); }
+    // What the package pages draw with (PageHost).
+    @Override public Activity activity() { return this; }
+    @Override public LinearLayout controls() { return controls; }
+    @Override public int ink() { return ink; }
+    @Override public int muted() { return muted; }
+    @Override public boolean ready() { return ready; }
+    @Override public boolean busy() { return busy; }
+    @Override public Handler main() { return main; }
+    @Override public Drawable stockDrawable(String name, Drawable fallback) { return drawable(name, fallback); }
     private int stockId(String type, String name) { return stock == null ? 0 : stock.getIdentifier(name, type, "com.hkmc.daudio.app.ev3"); }
     private int color(String name, int fallback) {
         try { int id = stockId("color", name); return id == 0 ? fallback : stock.getColor(id); } catch (Exception ignored) { return fallback; }
@@ -122,7 +145,7 @@ public final class TweaksActivity extends Activity {
     private Drawable drawable(String name, Drawable fallback) {
         try { int id = stockId("drawable", name); return id == 0 ? fallback : stock.getDrawable(id); } catch (Exception ignored) { return fallback; }
     }
-    private TextView text(String label, float size, int color) {
+    @Override public TextView text(String label, float size, int color) {
         TextView v = new TextView(this); v.setText(styled(label)); v.setTextColor(color); v.setTextSize(size);
         v.setGravity(Gravity.CENTER_VERTICAL); return v;
     }
@@ -139,7 +162,7 @@ public final class TweaksActivity extends Activity {
         s.setScrollbarFadingEnabled(false); return s;
     }
     private LinearLayout column() { LinearLayout v = new LinearLayout(this); v.setOrientation(LinearLayout.VERTICAL); return v; }
-    private void render() {
+    @Override public void render() {
         values = edits.display();
         // Fetched per render, so a day/night switch picks up the matching art.
         try { buttons = getPackageManager().getResourcesForApplication(BUTTONS); } catch (Exception e) { buttons = null; }
@@ -163,31 +186,37 @@ public final class TweaksActivity extends Activity {
         panes = new LinearLayout(this); root.addView(panes, new LinearLayout.LayoutParams(-1, 0, 1));
         railScroll = scroller("Tweak names"); LinearLayout rail = column(); railScroll.addView(rail);
         panes.addView(railScroll, new LinearLayout.LayoutParams(dp(250 * scale()), -1)); verticalDivider(panes);
-        tabs.clear();
-        for (int i = 0; i < entries.length; i++) {
-            final int index = i;
-            TextView tab = text(entries[i].railTitle(), 26, ink);
+        entries = rail(); tabs.clear();
+        final int at = TweakInfo.find(entries, selected);
+        selected = entries.get(at).id;
+        for (int i = 0; i < entries.size(); i++) {
+            final TweakInfo item = entries.get(i);
+            TextView tab = text(item.railTitle(), 26, ink);
             tab.setMinHeight(dp(72)); tab.setFocusable(true); tab.setClickable(true);
-            style(tab, entries[i], i == selected);
+            style(tab, item, i == at);
             // The capture or update belongs to this pane: the others wait until it finishes.
-            if ((savingReport || updating()) && i != selected) { tab.setEnabled(false); tab.setAlpha(.4f); }
+            if ((savingReport || updating()) && i != at) { tab.setEnabled(false); tab.setAlpha(.4f); }
             tab.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
-                if (selected == index || savingReport || updating()) return;
+                if (selected.equals(item.id) || savingReport || updating()) return;
                 if (edits.hasWork()) { main.removeCallbacks(saveFlush); flushEdits(); }
-                int before = selected;
-                selected = index; reportNotice = null; if (ready) error = null; getPreferences(0).edit().putInt("selected", selected).apply();
+                String before = selected;
+                selected = item.id; reportNotice = null; if (ready) error = null;
+                getPreferences(0).edit().putString("selectedId", item.id).remove("selected").apply();
                 switchPage(before);
             } });
             tabs.add(tab); rail.addView(tab, new LinearLayout.LayoutParams(-1, -2)); divider(rail);
         }
-        page(entries[selected]);
+        page(entries.get(at));
         final ScrollView railView = railScroll, controlView = controlScroll, helpView = helpScroll;
-        final View selectedTab = tabs.get(selected);
+        final View selectedTab = tabs.get(at);
+        final boolean reveal = revealSelection; revealSelection = false;
         railView.post(new Runnable() { @Override public void run() {
-            railView.scrollTo(0, firstLayout ? selectedTab.getTop() : railY);
+            railView.scrollTo(0, firstLayout ? selectedTab.getTop() : reveal ? revealed(railView, selectedTab, railY) : railY);
             controlView.scrollTo(0, controlY); helpView.scrollTo(0, helpY);
         } });
     }
+    /** The nearest scroll position to y that shows all of a left-pane entry. */
+    private static int revealed(ScrollView rail, View tab, int y) { return Math.max(Math.min(y, tab.getTop()), tab.getBottom() - rail.getHeight()); }
     /** The stock 250 / 600 / 426 dp split, scaled down together on smaller screens. */
     private float scale() {
         float width = getResources().getDisplayMetrics().widthPixels / getResources().getDisplayMetrics().density;
@@ -210,21 +239,26 @@ public final class TweaksActivity extends Activity {
     }
     /**
      * Another entry was chosen (before: the last one): only the two entries and the panes beside them
-     * change, so the left pane keeps its views and place.
+     * change, so the left pane keeps its views and place. The whole window when its entries changed.
      */
-    private void switchPage(int before) {
+    private void switchPage(String before) {
+        List<TweakInfo> now = rail();
+        final int at = TweakInfo.find(now, selected);
+        if (!TweakInfo.sameRail(now, entries) || !now.get(at).id.equals(selected)) {
+            controlScroll.scrollTo(0, 0); helpScroll.scrollTo(0, 0); revealSelection = true; render(); return;
+        }
+        entries = now;
         values = edits.display();
         stateView.setText(notice());
-        style(tabs.get(before), entries[before], false);
-        style(tabs.get(selected), entries[selected], true);
+        int from = TweakInfo.find(entries, before);
+        style(tabs.get(from), entries.get(from), false);
+        style(tabs.get(at), entries.get(at), true);
         // Everything after the left pane and its divider.
         panes.removeViews(2, panes.getChildCount() - 2);
-        page(entries[selected]);
+        page(entries.get(at));
         // Fully into view, moving no more than that takes.
-        final ScrollView rail = railScroll; final View tab = tabs.get(selected);
-        rail.post(new Runnable() { @Override public void run() {
-            rail.scrollTo(0, Math.max(Math.min(rail.getScrollY(), tab.getTop()), tab.getBottom() - rail.getHeight()));
-        } });
+        final ScrollView railView = railScroll; final View tab = tabs.get(at);
+        railView.post(new Runnable() { @Override public void run() { railView.scrollTo(0, revealed(railView, tab, railView.getScrollY())); } });
     }
     /** Adds an entry's panes beside the left one, scrolled to their tops. */
     private void page(TweakInfo item) {
@@ -236,7 +270,7 @@ public final class TweaksActivity extends Activity {
         else {
             panes.addView(controlScroll, new LinearLayout.LayoutParams(dp(600 * scale()), -1)); verticalDivider(panes);
             if (item == TweakInfo.SUPPORT) support(); else if (item == TweakInfo.UPDATES) packageManager();
-            else if (item == TweakInfo.TILES) systemTiles(); else tweak(item);
+            else if (item == TweakInfo.TILES) systemTiles(); else if (addons.owns(item.id)) addons.draw(item.id); else tweak(item);
             panes.addView(helpScroll, new LinearLayout.LayoutParams(0, -1, 1));
             TextView description = text(item.help, 24, ink); description.setGravity(Gravity.TOP); description.setLineSpacing(dp(3), 1f);
             description.setPadding(dp(30), dp(24), dp(30), dp(30)); help.addView(description, new LinearLayout.LayoutParams(-1, -2));
@@ -245,6 +279,12 @@ public final class TweaksActivity extends Activity {
     /** The header's state word: "Saving…", "Checking…", "Updating…", "Reading settings…", "Restart required" or nothing. */
     private String notice() {
         return preview ? "Preview" : edits.hasWork() ? "Saving…" : busy ? (capturingHome || savingReport ? "Saving…" : step == Step.CHECKING ? "Checking…" : removing != null ? "Removing…" : updating() ? "Updating…" : "Reading settings…") : "true".equals(values.getProperty("restart")) ? "Restart required" : "";
+    }
+    /** The left pane's entries: the tweaks, the pages of installed packages (none in the preview), System Tiles, Support and Package Manager. */
+    private List<TweakInfo> rail() {
+        List<TweakInfo> pages = new ArrayList<>();
+        if (!preview) for (Addons.Entry e : addons.entries()) pages.add(TweakInfo.addon(e.id, e.title, e.help));
+        return TweakInfo.rail(pages, plugin);
     }
     /** The middle pane for a tweak: its checkbox, state, compatibility issue and settings. */
     private void tweak(TweakInfo item) {
@@ -434,7 +474,7 @@ public final class TweaksActivity extends Activity {
     /** How the last install went, in a window, once per install, within three days of it. */
     private final Runnable lastInstall = new Runnable() { @Override public void run() {
         String started = values.getProperty("update.started", "0");
-        if (isFinishing() || entries[selected] != TweakInfo.UPDATES || step != Step.NONE || !values.getProperty("update.state", "").equals("done")
+        if (isFinishing() || !TweakInfo.UPDATES.id.equals(selected) || step != Step.NONE || !values.getProperty("update.state", "").equals("done")
             || started.equals(getPreferences(0).getString("installShown", ""))) return;
         getPreferences(0).edit().putString("installShown", started).apply();
         long at = 0;
@@ -1096,14 +1136,14 @@ public final class TweaksActivity extends Activity {
                 main.post(new Runnable() { @Override public void run() { liveReading = false; if (resumed) showLive(read); } });
             } });
         }
+        if (ready && addons.owns(selected)) addons.tick();
         main.postDelayed(this, 2000);
     } };
     /** Takes the statuses just read, and draws again only what shows one that changed. */
     private void showLive(Map<String, String> read) {
         Set<String> changed = LiveFiles.take(live, read);
-        String page = entries[selected].id;
-        if (!ready || !LiveFiles.shows(page, cardPage, changed)) return;
-        String now = liveStatus(page);
+        if (!ready || !LiveFiles.shows(selected, cardPage, changed)) return;
+        String now = liveStatus(selected);
         if (cardPage || liveText == null || now.isEmpty()) render(); else liveText.setText(styled(now));
     }
     private String liveStatus(String id) { return live.getProperty(id, values.getProperty("status." + id, "")); }
@@ -1125,9 +1165,23 @@ public final class TweaksActivity extends Activity {
         row.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
         controls.addView(row);
     }
-    private void note(String label, boolean problem) {
-        TextView v = text(label, problem ? 20 : 22, problem ? problemInk : muted); int spacing = entries[selected].id.equals("dst") && !problem ? 7 : 16;
-        v.setPadding(dp(30), dp(spacing), dp(24), dp(spacing)); controls.addView(v);
+    /**
+     * Redraws only a package page's column (and the header's state word) inside the views on screen.
+     * render() replaces the whole window and puts the scroll position back a frame later, which
+     * shows as a jump; this keeps the scroll position, so a change only changes what changed.
+     */
+    @Override public void renderInPlace() {
+        if (controls == null || stateView == null) { render(); return; }
+        // no package page on screen: nothing of one to redraw
+        if (!addons.owns(selected)) return;
+        values = edits.display();
+        stateView.setText(notice());
+        controls.removeAllViews();
+        addons.draw(selected);
+    }
+    @Override public TextView note(String label, boolean problem) {
+        TextView v = text(label, problem ? 20 : 22, problem ? problemInk : muted); int spacing = "dst".equals(selected) && !problem ? 7 : 16;
+        v.setPadding(dp(30), dp(spacing), dp(24), dp(spacing)); controls.addView(v); return v;
     }
     // ---- Automatic Heaters and Automatic Ventilation: one page, a card per heater and seat level ----
 
@@ -1504,7 +1558,7 @@ public final class TweaksActivity extends Activity {
         final String reason = audit.getProperty("unconfirmed." + id, ""), fingerprint = audit.getProperty("fingerprint." + id, "");
         if (!next || reason.isEmpty() || fingerprint.isEmpty() || fingerprint.equals(values.getProperty("allow." + id))) { save("set", id, Boolean.toString(next)); return; }
         String title = id;
-        for (TweakInfo t : entries) if (t.id.equals(id)) title = t.title;
+        for (TweakInfo t : rail()) if (t.id.equals(id)) title = t.title;
         dialog("Turn On " + title + "?", words(reason + "\n\nIt will most likely work. If anything doesn't look right, turn it off, then save a log in Support and report it on GitHub."))
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Continue Anyway", new android.content.DialogInterface.OnClickListener() {
@@ -1667,6 +1721,13 @@ public final class TweaksActivity extends Activity {
             Button b = dialog.getButton(which); b.setText(label == null ? "" : label); b.setVisibility(label == null ? View.GONE : View.VISIBLE);
         }
     }
+    @Override public void confirm(String heading, String message, String confirm, final Runnable then) {
+        dialog(heading, words(message)).setPositiveButton(confirm, new DialogInterface.OnClickListener() {
+            @Override public void onClick(DialogInterface d, int which) { then.run(); }
+        }).setNegativeButton("Cancel", null).show();
+    }
+    @Override public void tell(String heading, String message) { dialog(heading, words(message)).setPositiveButton("Close", null).show(); }
+    @Override public android.app.Dialog choose(String heading, View body) { return dialog(heading, body).setNegativeButton("Cancel", null).show(); }
     /** A dialog's message. */
     private View words(String message) {
         ScrollView scroll = new ScrollView(this);
@@ -1674,7 +1735,7 @@ public final class TweaksActivity extends Activity {
         scroll.addView(v);
         return scroll;
     }
-    private Button button(String label, String description, View.OnClickListener click) {
+    @Override public Button button(String label, String description, View.OnClickListener click) {
         Button b = new Button(this); b.setText(label); b.setTextColor(ink); b.setTextSize(26); b.setAllCaps(false); b.setBackground(buttonBackground()); b.setContentDescription(description); enable(b, ready && !busy); b.setOnClickListener(click); return b;
     }
     /** A button showing a drawn mark (bin, back) instead of words. */
@@ -1698,7 +1759,7 @@ public final class TweaksActivity extends Activity {
         controls.addView(row);
     }
     /** A full-width action button in the middle pane, inset like the stock ones rather than filling its row. */
-    private void action(Button b) {
+    @Override public void action(Button b) {
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(60));
         p.setMargins(dp(30), dp(10), dp(30), dp(12));
         controls.addView(b, p);
@@ -1735,7 +1796,7 @@ public final class TweaksActivity extends Activity {
     }
     /** Disabled buttons fade out: the stock background doesn't change when disabled. */
     private static void enable(Button b, boolean enabled) { b.setEnabled(enabled); b.setAlpha(enabled ? 1f : .4f); }
-    private StateListDrawable selector(boolean selected) {
+    @Override public StateListDrawable selector(boolean selected) {
         StateListDrawable d = new StateListDrawable(); d.addState(new int[]{android.R.attr.state_pressed}, new ColorDrawable(0x3300b5de));
         d.addState(new int[]{android.R.attr.state_focused}, new ColorDrawable(0x2200b5de)); d.addState(new int[]{}, new ColorDrawable(selected ? 0x1100b5de : 0x00000000)); return d;
     }
@@ -1870,6 +1931,6 @@ public final class TweaksActivity extends Activity {
             @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
         };
     }
-    private void divider(LinearLayout parent) { View v = new View(this); v.setBackgroundColor(line); parent.addView(v, new LinearLayout.LayoutParams(-1, dp(1))); }
+    @Override public void divider(LinearLayout parent) { View v = new View(this); v.setBackgroundColor(line); parent.addView(v, new LinearLayout.LayoutParams(-1, dp(1))); }
     private void verticalDivider(LinearLayout parent) { View v = new View(this); v.setBackgroundColor(line); parent.addView(v, new LinearLayout.LayoutParams(dp(1), -1)); }
 }
