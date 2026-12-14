@@ -38,7 +38,8 @@ public final class TweaksRuntime {
     private final Runnable tweakPackages = new Runnable() { @Override public void run() { reconcileTweakPackages(); } };
     private int tweakPackageTries;
     private boolean bootSettled, consentApplied, handleHidden;
-    private int splitTries;
+    private int splitTries, stockTries;
+    private final Runnable stockHashes = new Runnable() { @Override public void run() { recordStockHashes(); } };
     // Hyundai's split screen (RightScreenHome): the panel the right-hand handle opens. Same interface on every supported image.
     private static final String SPLIT = "com.mobis.splitscreen.right.SplitScreenHome", SPLIT_INTERFACE = "com.hkmc.split.manager.ISplitScreenInterfaces";
     private static final int SPLIT_IS_READY = 0x28, SPLIT_REQUEST_ON = 0xa;
@@ -127,7 +128,7 @@ public final class TweaksRuntime {
      * status folder (OemVehicleClient reads them for a mounted file).
      */
     static final String[] VEHICLE_FILES = {"/system/framework/automotive.odex", "/system/framework/automotive-service.odex"};
-    private static void recordStockHashes() {
+    private void recordStockHashes() {
         try {
             Properties stock = new Properties();
             stock.setProperty("boot", Platform.boot());
@@ -135,7 +136,11 @@ public final class TweaksRuntime {
             File file = new File(Platform.LIVE, "stock.properties");
             Files.store(file, stock);
             Platform.LIVE.setReadable(true, false); Platform.LIVE.setExecutable(true, false); file.setReadable(true, false);
-        } catch (Exception e) { System.err.println("tweaks: stock hashes: " + e); }
+        } catch (Exception e) {
+            System.err.println("tweaks: stock hashes: " + e);
+            // Without this boot's record, Precondition and the heaters refuse a mounted vehicle file.
+            if (++stockTries < 10) handler.postDelayed(stockHashes, 30000);
+        }
     }
     private void afterStartup() {
         try {
