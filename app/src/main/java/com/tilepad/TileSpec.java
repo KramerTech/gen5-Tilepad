@@ -13,6 +13,8 @@ final class TileSpec {
         HEAT_DRIVER("core:heatdriver", "tileHeatDriver"), HEAT_PASSENGER("core:heatpassenger", "tileHeatPassenger"),
         HEAT_WHEEL("core:heatwheel", "tileHeatWheel"), VENT_DRIVER("core:ventdriver", "tileVentDriver"),
         VENT_PASSENGER("core:ventpassenger", "tileVentPassenger"),
+        /** Support Tilepad: the Ko-fi QR code (KofiCard). */
+        KOFI("core:kofi", "tileKofi"),
         /** Edit mode's Add shortcut square in every empty slot; never in the tile list (older lists' copy is dropped). */
         ADD("core:add", null), SHORTCUT(null, null);
 
@@ -24,10 +26,10 @@ final class TileSpec {
 
     /** Default order for a fresh install; also the order missing core tiles are restored in. */
     static final Kind[] CORE = {Kind.WIFI, Kind.ADB, Kind.PRECONDITION, Kind.TWEAKS, Kind.NEMESIS, Kind.REBOOT, Kind.CHARGE_PORT,
-        Kind.HEAT_DRIVER, Kind.HEAT_PASSENGER, Kind.HEAT_WHEEL, Kind.VENT_DRIVER, Kind.VENT_PASSENGER};
+        Kind.HEAT_DRIVER, Kind.HEAT_PASSENGER, Kind.HEAT_WHEEL, Kind.VENT_DRIVER, Kind.VENT_PASSENGER, Kind.KOFI};
     /**
      * A fresh install's square for each system tile, on a 6 × 2 page: ADB, Wi-Fi, Nemesis Manager, an
-     * open square, Steering Wheel Heat and another open square over Tweaks, Precondition, Reboot Head
+     * open square, Steering Wheel Heat and Support Tilepad over Tweaks, Precondition, Reboot Head
      * Unit, Open Charge Port Door, Driver Seat Heat and Passenger Seat Heat; the seat vents start page
      * two. A tile this car doesn't show leaves its square open.
      */
@@ -37,6 +39,7 @@ final class TileSpec {
             case WIFI: return 1;
             case NEMESIS: return 2;
             case HEAT_WHEEL: return 4;
+            case KOFI: return 5;
             case TWEAKS: return 6;
             case PRECONDITION: return 7;
             case REBOOT: return 8;

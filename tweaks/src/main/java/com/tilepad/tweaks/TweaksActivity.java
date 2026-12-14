@@ -297,7 +297,7 @@ public final class TweaksActivity extends Activity {
             {"tilePrecondition", "Precondition"}, {"tileReboot", "Reboot Head Unit"},
             {"tileChargePort", "Open Charge Port Door"}, {"tileHeatDriver", "Driver Seat Heat"},
             {"tileHeatPassenger", "Passenger Seat Heat"}, {"tileHeatWheel", "Steering Wheel Heat"},
-            {"tileVentDriver", "Driver Seat Vent"}, {"tileVentPassenger", "Passenger Seat Vent"}};
+            {"tileVentDriver", "Driver Seat Vent"}, {"tileVentPassenger", "Passenger Seat Vent"}, {"tileKofi", "Support Tilepad"}};
         // The car's equipment, when it could be read: a heater or ventilated seat it doesn't have has no tile.
         Map<String, String> fitted = new HashMap<>();
         fitted.put("tileHeatDriver", "fitted.driver"); fitted.put("tileHeatPassenger", "fitted.passenger");

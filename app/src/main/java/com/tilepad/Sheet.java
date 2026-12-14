@@ -35,6 +35,10 @@ final class Sheet {
         listener.onSheetChanged();
     }
 
+    /** A width for show(): the card's own (wrap_content). */
+    static final int WRAP = -2;
+
+    /** widthDp: a fixed width, WRAP for the card's own, or 0 for the screen's less a margin. */
     void show(View card, int widthDp, Runnable dismissed) {
         dismissNow();
         onDismiss = dismissed;
@@ -47,7 +51,7 @@ final class Sheet {
         card.setClickable(true); // swallow taps so only the scrim dismisses
         Ui.background(card, ui.outlined(0xff161a21, 28, 1, Ui.LINE));
         FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(
-            widthDp > 0 ? ui.dp(widthDp) : -1, -2, Gravity.CENTER);
+            widthDp > 0 ? ui.dp(widthDp) : widthDp == WRAP ? -2 : -1, -2, Gravity.CENTER);
         if (widthDp <= 0) p.leftMargin = p.rightMargin = ui.dp(24);
         scrim.addView(card, p);
         host.addView(scrim, new FrameLayout.LayoutParams(-1, -1));

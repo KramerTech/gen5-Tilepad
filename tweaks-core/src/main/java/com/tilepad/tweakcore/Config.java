@@ -162,7 +162,7 @@ public final class Config {
      * here: they're always shown, being the ways back to this setting and to new shortcuts.
      */
     public static final String[] TILE_KEYS = {"tileWifi", "tileAdb", "tileNemesis", "tilePrecondition", "tileReboot", "tileChargePort",
-        "tileHeatDriver", "tileHeatPassenger", "tileHeatWheel", "tileVentDriver", "tileVentPassenger"};
+        "tileHeatDriver", "tileHeatPassenger", "tileHeatWheel", "tileVentDriver", "tileVentPassenger", "tileKofi"};
     public static boolean isTileKey(String key) {
         for (String k : TILE_KEYS) if (k.equals(key)) return true;
         return false;

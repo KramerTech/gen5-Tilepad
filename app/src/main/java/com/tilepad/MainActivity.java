@@ -373,6 +373,9 @@ public final class MainActivity extends Activity implements TileGrid.Listener, T
             case CHARGE_PORT:
                 tile = chargeTile = TileView.simple(ui, spec, this, TileView.chip(ui, Glyph.Kind.PLUG, Ui.ACCENT), 80, "Open Charge Port Door");
                 break;
+            case KOFI:
+                tile = TileView.simple(ui, spec, this, TileView.chip(ui, Glyph.Kind.COFFEE, KOFI_BROWN), 80, "Support Tilepad");
+                break;
             case HEAT_DRIVER: case HEAT_PASSENGER: case HEAT_WHEEL: case VENT_DRIVER: case VENT_PASSENGER: {
                 ImageView icon = new ImageView(this);
                 icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -436,6 +439,7 @@ public final class MainActivity extends Activity implements TileGrid.Listener, T
             case PRECONDITION: onPreconTap(); return;
             case REBOOT: confirmReboot(); return;
             case CHARGE_PORT: openChargePort(); return;
+            case KOFI: showKofi(null); return;
             case HEAT_DRIVER: case HEAT_PASSENGER: case HEAT_WHEEL: case VENT_DRIVER: case VENT_PASSENGER: onClimateTap(spec.kind); return;
             default:
                 Intent intent = intentFor(spec);
@@ -670,6 +674,7 @@ public final class MainActivity extends Activity implements TileGrid.Listener, T
 
     /** The minus badge on a system tile: hidden here at once, and in Tweaks › System Tiles. */
     private void hideSystemTile(TileView tile) {
+        if (tile.spec.kind == TileSpec.Kind.KOFI && !prefs.getBoolean("kofiHideAsked", false)) { showKofi(tile); return; }
         final String key = tile.spec.kind.tileKey;
         Set<String> hidden = hiddenTiles(); hidden.add(key);
         StringBuilder saved = new StringBuilder();
@@ -818,6 +823,35 @@ public final class MainActivity extends Activity implements TileGrid.Listener, T
                 }
             }));
         sheet.show(card, 680, null);
+        sheet.setTargets(buttons);
+    }
+
+    /** Support Tilepad's warm brown, behind the cup. */
+    private static final int KOFI_BROWN = 0xffa8643a;
+
+    /**
+     * The Ko-fi QR code. Hiding the tile (hiding, non-null) shows it once first, with the choice to keep
+     * the tile or hide it; either answer is final, and later hides go straight through.
+     */
+    private void showKofi(final TileView hiding) {
+        KofiCard card = new KofiCard(ui, hiding == null ? "Support Tilepad" : "Before you hide this tile…");
+        List<View> buttons;
+        if (hiding == null) {
+            buttons = card.setChoices(new KofiCard.Choice("Close", null, Ui.SURFACE, dismiss()));
+        } else {
+            buttons = card.setChoices(
+                new KofiCard.Choice("Keep Tile", "I might contribute later!", Ui.SURFACE, new Runnable() {
+                    @Override public void run() { prefs.edit().putBoolean("kofiHideAsked", true).apply(); sheet.dismiss(); }
+                }),
+                new KofiCard.Choice("Hide Tile", "Thanks for using Tilepad!", Ui.ACCENT, new Runnable() {
+                    @Override public void run() {
+                        prefs.edit().putBoolean("kofiHideAsked", true).apply();
+                        sheet.dismiss();
+                        hideSystemTile(hiding);
+                    }
+                }));
+        }
+        sheet.show(card, Sheet.WRAP, null);
         sheet.setTargets(buttons);
     }
 
