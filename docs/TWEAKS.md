@@ -364,10 +364,20 @@ Launch failures have a six-request bound per availability edge; a new connection
 or toggling the feature permits recovery. Disabling stops checks, removes the
 native callback and leaves the current screen alone.
 
-Charge-Away polls every ten seconds while enabled with Home saved. It reads the
-existing GPS fix from `dumpsys location`; this root UID cannot pass the stock
-LocationManager package-ownership check. It does not register another GPS listener.
-Fixes must be at most 60 seconds old with accuracy at most 150 metres. The `et`
+Charge-Away polls every ten seconds while enabled with Home saved. Its position is the
+stock navigation's (#78): `HKMC_Navi_ExSL` sends `com.hkmc.telematics.gis.action.NAVI_GPS_CHANGED`
+about once a second with no permission (LAT, LON, ALT, HDOP, PDOP, HEADING, TYPE, TIME,
+fEHPE), and DATCService and ThemeScheduleService listen to it too. The root runtime can't
+receive broadcasts, so the Tilepad app's `NavFixReceiver` saves it, at most every ten
+seconds, to `/data/data/com.tilepad/files/nav-fix` (world-readable). The receiver is off
+in the manifest. The runtime switches it on only while Charge-Away is on, and Set Home
+switches it on until a position arrives (about two seconds), without killing the app.
+The navigation's fEHPE, its own horizontal error estimate in metres, is the accuracy (0.6
+on an IONIQ 5 parked outside, beside Android's 3 m). Without a recent navigation position
+it falls back to the GPS fix in `dumpsys location`. Android often has none on these cars,
+since the navigation doesn't use it, and this root UID cannot pass the stock
+LocationManager package-ownership check to ask for one. Fixes must be at most 60 seconds
+old with accuracy at most 150 metres. The `et`
 field is an absolute elapsed timestamp, not an age. Haversine distance uses
 1 statute mile = 1609.344 metres. The complete accuracy radius must be outside
 1.5 miles to select Away, or inside 1 mile to select Home. Between thresholds the

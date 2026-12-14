@@ -27,6 +27,7 @@ public final class TweaksRuntime {
             applyClimate(c);
             if (projection != null) projection.configure(c.enabled("projection"));
             if (chargeAway != null) chargeAway.configure(c);
+            handler.removeCallbacks(navListen); handler.post(navListen);
             if (!c.dstChanged(lastDstConfig)) return;
         }
         catch (Exception e) { Platform.status("runtime", "Could not reload tweaks: " + e.getMessage()); return; }
@@ -40,6 +41,16 @@ public final class TweaksRuntime {
     private boolean bootSettled, consentApplied, handleHidden;
     private int splitTries, stockTries;
     private final Runnable stockHashes = new Runnable() { @Override public void run() { recordStockHashes(); } };
+    /**
+     * The Tilepad app saves the navigation's position for Charge-Away only while it's on
+     * (VehicleLocationSource.listen). Once Android is up, and at every settings change.
+     */
+    private final Runnable navListen = new Runnable() { @Override public void run() {
+        try {
+            if ("1".equals(Platform.property("sys.boot_completed"))) { VehicleLocationSource.listen(TweaksCommand.load().enabled("chargeaway")); return; }
+        } catch (Exception e) { System.err.println("tweaks: navigation position: " + e); }
+        handler.postDelayed(this, 5000);
+    } };
     // Hyundai's split screen (RightScreenHome): the panel the right-hand handle opens. Same interface on every supported image.
     private static final String SPLIT = "com.mobis.splitscreen.right.SplitScreenHome", SPLIT_INTERFACE = "com.hkmc.split.manager.ISplitScreenInterfaces";
     private static final int SPLIT_IS_READY = 0x28, SPLIT_REQUEST_ON = 0xa;
@@ -98,6 +109,7 @@ public final class TweaksRuntime {
         handleHidden = Boolean.parseBoolean(live.getProperty("applied.nav"));
         if (consentApplied || handleHidden) handler.post(startup);
         handler.post(tweakPackages);
+        handler.post(navListen);
         if (handleHidden) {
             // Each driver keeps their own split-screen setting, so a driver change can bring the panel back.
             registerRootReceiver(new BroadcastReceiver() {

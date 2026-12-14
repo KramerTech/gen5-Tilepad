@@ -12,6 +12,8 @@ public final class TweaksCommand {
     public static void main(String[] args) {
         try {
             Platform.initialize();
+            // Set Home can wait several seconds for a position, so it's read before taking the lock.
+            VehicleLocation home = args.length == 1 && args[0].equals("home") ? VehicleLocationSource.forHome(load().enabled("chargeaway")) : null;
             try (RandomAccessFile file = new RandomAccessFile(new File(Platform.STATE, "lock"), "rw");
                  FileLock ignored = file.getChannel().lock()) {
                 if (args.length == 1 && args[0].equals("summary")) {
@@ -122,7 +124,7 @@ public final class TweaksCommand {
                     return;
                 }
                 if (args.length == 1 && args[0].equals("home")) {
-                    VehicleLocation fix = VehicleLocationSource.current();
+                    VehicleLocation fix = home;
                     c.set("homeLat", Double.toString(fix.latitude)); c.set("homeLon", Double.toString(fix.longitude));
                     transaction().commit(c); printStatus(c, false); return;
                 }

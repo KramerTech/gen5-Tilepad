@@ -47,6 +47,36 @@ public class TravelTweaksTest {
         assertEquals("gpsListedEnabled=unknown\nlastKnownLocationsSection=false\ngpsEntry=gps-location\n"
             + "passiveEntry=missing\nfix=invalid-fields\n", VehicleLocation.diagnostics(malformed, 1000));
     }
+    @Test public void theNavigationsPositionCountsWhenFromThisBootAndAMinuteOldAtMost() {
+        java.util.Properties p = new java.util.Properties();
+        p.setProperty("boot", "b1"); p.setProperty("at", "1000"); p.setProperty("LAT", "45.5"); p.setProperty("LON", "-73.6");
+        p.setProperty("TYPE", "1"); p.setProperty("HDOP", "9"); p.setProperty("received", "40"); p.setProperty("keys", "[HDOP, LAT, LON, TYPE]");
+        VehicleLocation fix = VehicleLocation.nav(p, "b1", 61000);
+        assertEquals(45.5, fix.latitude, 0); assertEquals(-73.6, fix.longitude, 0);
+        assertNull(VehicleLocation.nav(p, "b1", 61001));
+        assertNull(VehicleLocation.nav(p, "b2", 2000));
+        // Before the navigation has a position it can send 0,0.
+        p.setProperty("LAT", "0"); p.setProperty("LON", "0"); assertNull(VehicleLocation.nav(p, "b1", 2000));
+        p.remove("LAT"); assertNull(VehicleLocation.nav(p, "b1", 2000));
+        assertNull(VehicleLocation.nav(new java.util.Properties(), "b1", 2000));
+        // The navigation's own error estimate is the accuracy: beyond 150 m it doesn't count.
+        p.setProperty("LAT", "45.5"); p.setProperty("LON", "-73.6"); p.setProperty("fEHPE", "0.61");
+        assertEquals(0.61, VehicleLocation.nav(p, "b1", 2000).accuracy, 1e-9);
+        p.setProperty("fEHPE", "151"); assertNull(VehicleLocation.nav(p, "b1", 2000));
+        p.remove("fEHPE");
+        // The support log gets its age and quality, never the position.
+        p.setProperty("LAT", "45.5"); p.setProperty("LON", "-73.6");
+        String report = VehicleLocation.navDiagnostics(p, "b1", 4000);
+        assertEquals("navFile=present\nnavSameBoot=true\nnavAgeMs=3000\nnavreceived=40\nnavTYPE=1\nnavHDOP=9\nnavPDOP=missing\nnavfEHPE=missing\n"
+            + "navkeys=[HDOP, LAT, LON, TYPE]\nnavUsable=true\n", report);
+        assertFalse(report.contains("45.5"));
+        assertEquals("navFile=missing\n", VehicleLocation.navDiagnostics(null, "b1", 4000));
+    }
+    @Test public void onlyTheLastKnownLocationsSectionsGpsEntryCounts() {
+        String dump = "  Active Records by Provider:\n    gps:\n      UpdateRecord[gps x]\n"
+            + "  Last Known Locations:\n    passive: Location[gps 45.1,-75.6 acc=4 et=+1s]\n  Last Known Locations Coarse Intervals:\n";
+        assertTrue(VehicleLocation.diagnostics(dump, 1000).contains("gpsEntry=missing\npassiveEntry=gps-location\n"));
+    }
     @Test public void hysteresisHonoursStrictAwayAndInclusiveHomeBoundaries() {
         double mile = ChargeAwayPolicy.MILE_M;
         assertEquals(ChargeAwayPolicy.Zone.HOME, ChargeAwayPolicy.zone(ChargeAwayPolicy.Zone.HOME, 1.5*mile, 0));

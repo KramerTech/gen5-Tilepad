@@ -1,6 +1,7 @@
 package com.tilepad.tweakcore;
 
 import java.io.IOException;
+import java.util.Properties;
 import java.util.regex.*;
 
 /** Read the GPS fix already maintained by the head unit; no extra GPS listener or location service. */
@@ -33,14 +34,41 @@ public final class VehicleLocation {
         } catch (IllegalArgumentException e) { throw new IOException("GPS fix is missing accuracy or elapsed-time information."); }
     }
 
+    /**
+     * The stock navigation's last broadcast position (NavFixReceiver's file), when it's from this boot
+     * and at most MAX_AGE_MS old; null otherwise. Its accuracy is the navigation's own estimate of its
+     * horizontal error, fEHPE, in metres (0.6 on an IONIQ 5 parked outside, beside Android's own 3 m
+     * fix); 0 when an older navigation leaves it out.
+     */
+    public static VehicleLocation nav(Properties p, String boot, long now) {
+        try {
+            if (!boot.equals(p.getProperty("boot"))) return null;
+            long at = Long.parseLong(p.getProperty("at"));
+            double lat = Double.parseDouble(p.getProperty("LAT")), lon = Double.parseDouble(p.getProperty("LON"));
+            if (lat == 0 && lon == 0) return null;
+            String error = p.getProperty("fEHPE");
+            VehicleLocation fix = new VehicleLocation(lat, lon, error == null ? 0 : Double.parseDouble(error), at);
+            return fix.usable(now) ? fix : null;
+        } catch (RuntimeException e) { return null; }
+    }
+    /** The navigation's file in the support log: its age and fix quality, never the position. */
+    static String navDiagnostics(Properties p, String boot, long now) {
+        if (p == null) return "navFile=missing\n";
+        StringBuilder out = new StringBuilder("navFile=present\nnavSameBoot=").append(boot.equals(p.getProperty("boot")));
+        try { out.append("\nnavAgeMs=").append(now - Long.parseLong(p.getProperty("at"))); } catch (RuntimeException e) { out.append("\nnavAgeMs=unknown"); }
+        for (String key : new String[]{"received", "TYPE", "HDOP", "PDOP", "fEHPE", "keys"})
+            out.append("\nnav").append(key).append('=').append(p.getProperty(key, "missing"));
+        return out.append("\nnavUsable=").append(nav(p, boot, now) != null).append('\n').toString();
+    }
+
     /** USB support output uses only fixed labels and booleans. The dump stays in memory. */
     static String diagnostics(String dump, long now) {
         Matcher enabled = ENABLED.matcher(dump);
         StringBuilder summary = new StringBuilder("gpsListedEnabled=")
             .append(enabled.find() ? Boolean.toString(ENABLED_GPS.matcher(enabled.group(1)).find()) : "unknown")
             .append("\nlastKnownLocationsSection=").append(LAST_LOCATIONS.matcher(dump).find())
-            .append("\ngpsEntry=").append(entryKind(dump, "gps"))
-            .append("\npassiveEntry=").append(entryKind(dump, "passive")).append('\n');
+            .append("\ngpsEntry=").append(entryKind(lastKnown(dump), "gps"))
+            .append("\npassiveEntry=").append(entryKind(lastKnown(dump), "passive")).append('\n');
         if (!GPS.matcher(dump).find()) return summary.append("fix=no-match\n").toString();
         try {
             VehicleLocation fix = parse(dump);
@@ -52,6 +80,14 @@ public final class VehicleLocation {
         }
     }
 
+    /** The Last Known Locations section: "gps:" also heads other sections (Active Records by Provider). */
+    private static String lastKnown(String dump) {
+        Matcher m = LAST_LOCATIONS.matcher(dump);
+        if (!m.find()) return dump;
+        String rest = dump.substring(m.end());
+        Matcher next = Pattern.compile("(?m)^[ \\t]{0,2}\\S").matcher(rest);
+        return next.find() ? rest.substring(0, next.start()) : rest;
+    }
     private static String entryKind(String dump, String provider) {
         Matcher row = Pattern.compile("(?m)^[ \\t]*" + provider + ":[ \\t]*([^\\r\\n]*)").matcher(dump);
         if (!row.find()) return "missing";

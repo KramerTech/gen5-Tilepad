@@ -26,7 +26,7 @@ stubs={
  public static Parcel obtain(){return new Parcel();}public void recycle(){}public void writeInterfaceToken(String s){token=s;}
  public void writeInt(int n){number=n;}public int readInt(){return number;}public void writeIntArray(int[] a){array=a.clone();}public int[] createIntArray(){return array==null?null:array.clone();}
  public void enforceInterface(String s){if(!s.equals(token))throw new SecurityException();}public void writeString(String s){}public void writeNoException(){ok=true;}public void writeStrongBinder(IBinder b){binder=b;}public int dataAvail(){return extra;}public void readException(){if(!ok)throw new IllegalStateException("Binder refused");}}''',
-'android/content/ComponentName':'''public class ComponentName {private final String p;public ComponentName(String p){this.p=p;}public String getPackageName(){return p;}}''',
+'android/content/ComponentName':'''public class ComponentName {private final String p,c;public ComponentName(String p){this(p,"");}public ComponentName(String p,String c){this.p=p;this.c=c;}public String getPackageName(){return p;}public String flattenToShortString(){return p+"/"+c;}}''',
 'android/app/ActivityManager':'''import java.util.*;import android.content.ComponentName;
 public class ActivityManager {public static String top="com.tilepad";public static class RunningTaskInfo{public ComponentName topActivity;}
  public List<RunningTaskInfo> getRunningTasks(int n){RunningTaskInfo t=new RunningTaskInfo();t.topActivity=new ComponentName(top);return Arrays.asList(t);}}''',
@@ -79,10 +79,13 @@ public class Platform {
     if(ack)System.arraycopy(data.array,0,schedule,0,9);
    }else throw new AssertionError("Unmapped charging call "+code);
    reply.ok=true;return true;};}
+ public static int wakes;
  public static String exec(String... args)throws Exception{
   if(args[0].equals("dumpsys")){if(!args[1].equals("location"))throw new AssertionError();gpsReads++;
    return " gps: Location[gps "+lat+","+lon+" acc="+accuracy+" et=+"+(SystemClock.now-age)+"ms]";}
   if(args[0].equals("/system/xbin/nemesis")){prefReads++;if(!args[1].equals("root")||!args[2].equals("10206")||!args[4].startsWith("cat "))throw new AssertionError("preferences must only be read");return preference;}
+  // The location source takes the Tilepad app out of the stopped state once, for the navigation's broadcasts.
+  if(args[0].equals("am")&&Arrays.asList(args).contains("com.tilepad/.NavFixReceiver")){wakes++;return "done";}
   if(args[0].equals("am")){if(!args[1].equals("broadcast")||!args[2].equals("-a")||!args[3].startsWith("com.hkmc.intent.action."))throw new AssertionError();
    launches++;if(failBroadcast)throw new IOException("broadcast failed");return "done";}
   throw new AssertionError(Arrays.toString(args));}

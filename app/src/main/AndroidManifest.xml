@@ -20,6 +20,13 @@
                 <action android:name="com.mobis.intent.action.SWRC_CUSTOM_SHORTCUT" />
             </intent-filter>
         </receiver>
+        <!-- The stock navigation's position, for Charge-Away; see NavFixReceiver. Off until the
+             tweaks runtime switches it on for Charge-Away or Set Home. -->
+        <receiver android:name=".NavFixReceiver" android:enabled="false" android:exported="true">
+            <intent-filter>
+                <action android:name="com.hkmc.telematics.gis.action.NAVI_GPS_CHANGED" />
+            </intent-filter>
+        </receiver>
         <!-- MAIN/LAUNCHER only (no HOME category): Hyundai's launcher remains the home screen. -->
         <activity
             android:name=".MainActivity"

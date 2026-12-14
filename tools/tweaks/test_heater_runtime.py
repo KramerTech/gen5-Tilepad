@@ -46,6 +46,7 @@ stubs = {
 }""",
     "com/tilepad/tweakcore/ProjectionController": "import android.content.*; import android.os.*; public class ProjectionController { public ProjectionController(Context c, Handler h) {} public void configure(boolean on) {} }",
     "com/tilepad/tweakcore/ChargeAwayController": "import android.content.*; public class ChargeAwayController { public ChargeAwayController(Context c) {} public void configure(Config c) {} }",
+    "com/tilepad/tweakcore/VehicleLocationSource": "class VehicleLocationSource { static void listen(boolean on) {} }",
     "com/tilepad/tweakcore/DstController": "public class DstController { public static long update(Config c, long now) { return Long.MAX_VALUE; } }",
     "com/tilepad/tweakcore/TweaksCommand": "public class TweaksCommand { public static Config config = new Config(new java.util.Properties()); public static Config load() { return config; } public static void recover() {} }",
     "com/tilepad/tweakcore/Platform": """import java.io.*; import java.util.*;
