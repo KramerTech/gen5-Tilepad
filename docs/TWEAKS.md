@@ -919,7 +919,7 @@ under any LivePatch output (`nemesis livepatch stock`), so another package's pat
 them refuse; ccNC for Gen5W's patches to `automotive-service.odex` and `RightScreenHome.odex`
 change methods Tilepad doesn't call (issues #59 and #61). Precondition runs in the app, which can't
 read underneath an output, so the runtime records the vehicle files' stock hashes for each boot in
-`/data/nemesis/backup/tilepad/status/stock.properties`. Support logs list `nemesis livepatch
+`/data/nemesis/tilepad/status/stock.properties`. Support logs list `nemesis livepatch
 status`, the queue and each tweak package's `tilepad-source`, with LivePatch's own log for each;
 compatibility logs hash and copy stock files.
 

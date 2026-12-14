@@ -27,6 +27,8 @@ APP_PACKAGE=com.tilepad
 # Tilepad's records of what it changed outside its package, so they survive updates and a real
 # uninstall can undo them (and then removes this directory).
 BACKUP=/data/nemesis/backup/tilepad
+# What the runtime publishes for the apps (Platform.LIVE); $BACKUP is root-only.
+LIVE=/data/nemesis/tilepad
 # Exists while ADB over TCP is on because the ADB tile turned it on (bin/adb-tile.sh).
 ADB_MARK=$BACKUP/adb.on
 # Tilepad 1.3's record of turning on its Wi-Fi client, which postinstall hands to Enable Wireless Features.

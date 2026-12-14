@@ -16,8 +16,12 @@ import java.util.*;
 public final class Platform {
     public static final File STATE = new File("/data/nemesis/backup/tilepad-tweaks");
     public static final String HOME = "/data/nemesis/apps/tilepad";
-    /** A readable copy of each tweak's status, for the Tweaks screen to refresh live (STATE is root-only). */
-    public static final File LIVE = new File("/data/nemesis/backup/tilepad/status");
+    /**
+     * Readable copies of what the runtime reports, for the apps: each tweak's status (Tweaks refreshes
+     * it live) and the vehicle files' stock hashes (Precondition and the heaters). Outside
+     * /data/nemesis/backup, which the apps can't enter (#82, #83, #84).
+     */
+    public static final File LIVE = new File("/data/nemesis/tilepad/status");
     private static Firmware.Release vehicle;
     private static boolean listed;
     /** Each feature's VehicleNames verdict and the codes by name, read once; the files themselves aren't kept. */
@@ -257,19 +261,30 @@ public final class Platform {
             if (key != null && file.isFile()) p = Files.properties(file);
             if (!boot.equals(p.getProperty("boot"))) { p = new Properties(); p.setProperty("boot", boot); }
             if (key != null) p.setProperty(key, value);
-            Files.store(file, p);
-            LIVE.setReadable(true, false); LIVE.setExecutable(true, false); file.setReadable(true, false);
+            publish(file.getName(), p);
         } catch (IOException e) { System.err.println("tweaks: " + e); }
     }
     public static void status(String id, String message) {
         try { Files.write(new File(STATE, "status-" + id), message.getBytes("UTF-8")); }
         catch (IOException e) { System.err.println("tweaks: " + e); }
-        try {
-            File live = new File(LIVE, id);
-            Files.write(live, message.getBytes("UTF-8"));
-            LIVE.setReadable(true, false); LIVE.setExecutable(true, false); live.setReadable(true, false);
-        } catch (IOException e) { System.err.println("tweaks: " + e); }
+        try { publish(id, message.getBytes("UTF-8")); }
+        catch (IOException e) { System.err.println("tweaks: " + e); }
         System.out.println("tweaks " + id + ": " + message);
+    }
+    /**
+     * Writes LIVE/name for the apps to read. HMG's init gives processes umask 077, so mkdirs makes
+     * root-only folders: every folder from /data/nemesis down, and the file, are made readable here.
+     */
+    public static void publish(String name, byte[] bytes) throws IOException {
+        File file = new File(LIVE, name);
+        Files.write(file, bytes);
+        for (File d = LIVE; !d.getPath().equals("/data/nemesis"); d = d.getParentFile()) { d.setReadable(true, false); d.setExecutable(true, false); }
+        file.setReadable(true, false);
+    }
+    public static void publish(String name, Properties p) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        p.store(out, "Tilepad Tweaks");
+        publish(name, out.toByteArray());
     }
     /**
      * The SHA-256 of a /system file as the firmware ships it. Under another package's LivePatch output
