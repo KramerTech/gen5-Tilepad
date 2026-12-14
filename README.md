@@ -7,6 +7,10 @@ of system tweaks. Tilepad is installed through [NEMESIS](https://github.com/xwtk
 its preconditioning is built on [Launchpad](https://github.com/paytondevs/gen5w-preconditioning)'s
 backend. It is developed and tested on an IONIQ 5 (NEEV23 US).
 
+Countless hours have gone into developing, testing, supporting, and enhancing Tilepad. If it has
+improved your drives, please consider [making a small donation on Ko-fi](https://ko-fi.com/kramertech)
+to support my work.
+
 Tilepad 2 needs NEMESIS 1.17.3 or later. Nothing it does writes the head unit's system files: the
 tweaks that change one are small NEMESIS LivePatch packages, which show a patched copy over the
 original and can be removed at any time. On older NEMESIS, Tilepad 1.3 keeps working, and Package
@@ -90,6 +94,7 @@ themselves don't match, the tile won't send commands.
 | **Reboot Head Unit** | | Asks you to confirm, then restarts the head unit by running `nemesis root -c reboot`. |
 | **Open Charge Port Door** *(EVs only)* | Dimmed unless the car is in Park. | Opens the charge port door. |
 | **Driver Seat Heat**, **Passenger Seat Heat**, **Steering Wheel Heat**, **Driver Seat Vent**, **Passenger Seat Vent** *(only what the car has)* | The car's own warmer icon for the level it reports: a seat with 1, 2, 3 or OFF, or the wheel, orange while it heats. Dimmed while the car doesn't report it. | Like the car's buttons: from off to High, then Medium, Low and off again. The wheel turns on or off. |
+| **Support Tilepad** | A coffee cup. | Shows a QR code for [Ko-fi](https://ko-fi.com/kramertech), if you'd like to support Tilepad. It can be hidden like any other system tile. |
 
 **Preconditioning with one button.** What a tap does depends on the tile's state:
 - When it is Off, a tap sends Start and opens a progress popup. The popup shows *Waiting for BMS*,

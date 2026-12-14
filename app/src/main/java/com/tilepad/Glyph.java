@@ -13,7 +13,7 @@ import android.graphics.drawable.Drawable;
 final class Glyph extends Drawable {
     enum Kind {
         WIFI, WIFI_OFF, BATTERY_HEAT, TERMINAL, BUG, CAR, REBOOT, PLUS, MINUS, PENCIL, SEARCH, BACK,
-        BACKSPACE, CHECK, CLOSE, ALERT, CHEVRON_DOWN, SHIFT, APPS, TWEAKS, PLUG
+        BACKSPACE, CHECK, CLOSE, ALERT, CHEVRON_DOWN, SHIFT, APPS, TWEAKS, PLUG, COFFEE, SMILE
     }
 
     private Kind kind;
@@ -121,6 +121,38 @@ final class Glyph extends Drawable {
                 canvas.drawLine(14.5f, 3f, 14.5f, 8f, stroke);
                 rect(canvas, 6.5f, 8f, 17.5f, 15f, 3f);
                 canvas.drawLine(12f, 15f, 12f, 21f, stroke);
+                break;
+            case COFFEE:
+                // A cup with its handle on a saucer, and two wisps of steam.
+                path.reset();
+                path.moveTo(4f, 10f);
+                path.lineTo(17f, 10f);
+                path.lineTo(17f, 14f);
+                path.quadTo(17f, 19f, 12f, 19f);
+                path.lineTo(9f, 19f);
+                path.quadTo(4f, 19f, 4f, 14f);
+                path.close();
+                canvas.drawPath(path, stroke);
+                path.reset();
+                path.moveTo(17f, 11.5f);
+                path.quadTo(21f, 11.5f, 21f, 14f);
+                path.quadTo(21f, 16.5f, 17f, 16.5f);
+                canvas.drawPath(path, stroke);
+                canvas.drawLine(3f, 21.5f, 18f, 21.5f, stroke);
+                for (float x : new float[]{8.5f, 12.5f}) {
+                    path.reset();
+                    path.moveTo(x, 7.5f);
+                    path.quadTo(x - 1.25f, 6.25f, x, 5f);
+                    path.quadTo(x + 1.25f, 3.75f, x, 2.5f);
+                    canvas.drawPath(path, stroke);
+                }
+                break;
+            case SMILE:
+                canvas.drawCircle(12f, 12f, 9.5f, stroke);
+                canvas.drawCircle(9f, 9.75f, 1.25f, fill);
+                canvas.drawCircle(15f, 9.75f, 1.25f, fill);
+                oval.set(7.5f, 9f, 16.5f, 16.5f);
+                canvas.drawArc(oval, 25f, 130f, false, stroke);
                 break;
             case PLUS:
                 canvas.drawLine(12f, 5f, 12f, 19f, stroke);

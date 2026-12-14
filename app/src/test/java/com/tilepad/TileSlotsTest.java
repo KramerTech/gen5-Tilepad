@@ -22,7 +22,7 @@ public class TileSlotsTest {
         // (Charge Port, the seat tiles) is just another tile there.
         List<Integer> rest = new ArrayList<>();
         for (TileSpec tile : tiles) if (!Arrays.asList(TileSpec.BLOCK).contains(tile.kind)) rest.add(s.get(tile.id));
-        assertEquals(Arrays.asList(3, 4, 5, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19), rest);
+        assertEquals(Arrays.asList(3, 4, 5, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20), rest);
     }
     @Test public void withoutPreconditionTheBlockClosesUpAsItAlwaysDid() {
         List<TileSpec> tiles = fresh();

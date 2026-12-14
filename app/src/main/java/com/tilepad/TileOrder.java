@@ -65,10 +65,21 @@ final class TileOrder {
                     if (tiles.get(j).kind == TileSpec.Kind.PRECONDITION) { at = j + 1; break; }
                 }
             }
-            tiles.add(at, TileSpec.core(kind));
+            tiles.add(at, kind == TileSpec.Kind.KOFI ? TileSpec.core(kind).withSlot(kofiSlot(tiles)) : TileSpec.core(kind));
             seen.add(kind.coreId);
         }
         return tiles;
+    }
+
+    /**
+     * Support Tilepad joining a layout made before it: its fresh-install square (top right) when no tile
+     * has that, else after the last tile. A list from before slots is placed by the grid as a whole.
+     */
+    static int kofiSlot(List<TileSpec> tiles) {
+        int square = TileSpec.defaultSlot(TileSpec.Kind.KOFI), last = -1;
+        boolean free = true;
+        for (TileSpec tile : tiles) { last = Math.max(last, tile.slot); if (tile.slot == square) free = false; }
+        return last < 0 ? -1 : free ? square : last + 1;
     }
 
     static List<TileSpec> move(List<TileSpec> tiles, int from, int to) {
