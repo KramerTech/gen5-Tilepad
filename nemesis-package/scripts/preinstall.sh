@@ -29,7 +29,10 @@ if [ -d "$TWEAKS_STATE/files" ]; then
     RUNTIME=$PWD/app/Tilepad.apk
     MIGRATION=$(tweaks_runtime "$RUNTIME" migrate 2>&1)
     [ "$?" = 0 ] || log "preinstall: WARN: Tilepad 1.3 restoration is incomplete; recovery backups stay available"
-    printf '%s\n' "$MIGRATION" | while IFS= read -r LINE; do log "preinstall: from 1.3: $LINE"; done
+    # A here-document, not printf: the head unit's shell has no printf (#87).
+    while IFS= read -r LINE; do log "preinstall: from 1.3: $LINE"; done <<EOF
+$MIGRATION
+EOF
     rm -f "$(dex_cache "$RUNTIME")"
 fi
 exit 0

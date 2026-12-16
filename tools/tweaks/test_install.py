@@ -22,6 +22,22 @@ class PackageDescriptor(unittest.TestCase):
         ], apps)
 
 
+class CarShell(unittest.TestCase):
+    # The head unit runs these with mksh and the Android 4.4 toolbox, which lack these commands (#87).
+    # The hook tests run them with the host's sh and PATH, where they exist, so they're checked here.
+    MISSING = ("printf", "head", "tail", "wc", "cut", "sed", "awk")
+
+    def test_scripts_run_on_the_car_use_only_commands_it_has(self):
+        import re
+        command = re.compile(r"(?:^|[|;&(`]|\$\(|\b(?:then|do|else|if|while|!)\s)\s*(" + "|".join(self.MISSING) + r")\b")
+        scripts = [p for d in ("nemesis-package", "usb", "livepatch") for p in (ROOT / d).rglob("*.sh")]
+        self.assertTrue(scripts)
+        for script in scripts:
+            for number, line in enumerate(script.read_text().splitlines(), 1):
+                found = command.search(line.split("#", 1)[0])
+                self.assertIsNone(found, f"{script.relative_to(ROOT)}:{number} runs {found and found.group(1)}")
+
+
 class InstallHooks(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="tilepad-hooks-")
@@ -114,7 +130,7 @@ mv() {
         nemesis.write_text(f'sh "{script}"\n')
         return subprocess.run(["sh", str(nemesis), *parent], env=env, capture_output=True, text=True)
 
-    def preinstall(self, registered="", files=()):
+    def preinstall(self, registered="", files=(), runtime=None):
         """The real preinstall and common.sh, with car paths under the fixture and a stand-in NEMESIS."""
         stage = self.base / "pre"
         (stage / "scripts").mkdir(parents=True, exist_ok=True)
@@ -122,6 +138,8 @@ mv() {
         for car in ("/data/hmgapi/", "/system/bin/", "/system/app/", "/system/etc/", "/data/nemesis/apps/", "/data/nemesis/backup/"):
             common = common.replace(car, str(self.base) + car)
         common += '\nexport PATH="$HOST_PATH"\nNEMESIS="$FIXTURE/nemesis"\n'
+        if runtime:  # The staged runtime's output, in place of app_process.
+            common += f'tweaks_runtime() {{ {runtime}; }}\ndex_cache() {{ echo "$FIXTURE/no-cache"; }}\n'
         (stage / "scripts/common.sh").write_text(common)
         (stage / "scripts/preinstall.sh").write_text((ROOT / "nemesis-package/scripts/preinstall.sh").read_text())
         nemesis = self.base / "nemesis"
@@ -163,6 +181,15 @@ mv() {
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertTrue((self.base / record).exists())
         self.assertEqual(self.WIFI_XML, (self.base / xml).read_bytes())
+
+    def test_preinstall_logs_each_line_of_the_13_migration(self):
+        (self.base / "data/nemesis/backup/tilepad-tweaks/files").mkdir(parents=True)
+        result = self.preinstall("tilepad", runtime='echo "/system/app/RightScreenHome.odex: put back the original"; '
+                                                    'echo "LEFT: /system/priv-app/SystemUI.odex"; return 1')
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn("preinstall: from 1.3: /system/app/RightScreenHome.odex: put back the original", result.stdout)
+        self.assertIn("preinstall: from 1.3: LEFT: /system/priv-app/SystemUI.odex", result.stdout)
+        self.assertIn("WARN: Tilepad 1.3 restoration is incomplete", result.stdout)
 
     def apps(self):
         path = self.base / "app-calls"

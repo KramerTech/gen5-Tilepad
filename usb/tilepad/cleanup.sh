@@ -41,7 +41,10 @@ if [ -d "$TWEAKS_STATE/files" ]; then
     say "Tilepad 1.3's patched files:"
     if run "$NEMESIS" remount rw --bypass-livepatch; then
         MIGRATION=$(runtime migrate 2>&1) || CLEANUP_FAILED=1
-        printf '%s\n' "$MIGRATION" | while IFS= read -r LINE; do [ -z "$LINE" ] || say "  $LINE"; done
+        # A here-document, not printf: the head unit's shell has no printf (#87).
+        while IFS= read -r LINE; do [ -z "$LINE" ] || say "  $LINE"; done <<EOF
+$MIGRATION
+EOF
     else
         CLEANUP_FAILED=1
     fi
