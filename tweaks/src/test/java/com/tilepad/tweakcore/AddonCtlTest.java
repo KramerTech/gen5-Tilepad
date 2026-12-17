@@ -116,6 +116,19 @@ public class AddonCtlTest {
         assertNull(AddonCtl.result("junk", "restore", 42));
     }
 
+    @Test public void aRequestsArgumentFollowsItsVerb() throws Exception {
+        Fake f = new Fake();
+        AddonPage p = AddonPage.parse("example.colors", "schema=1\ntitle=Example Colors\nresults=eg.res.exa\n"
+            + "control.1.type=action\ncontrol.1.label=Mark\ncontrol.1.request=mark\ncontrol.1.arg=ar_right\n");
+        f.replies.put("req 'mark' 'ar_right'", new AddonCtl.Reply(0, "seq=7\n"));
+        assertEquals(7, f.req(p, "mark", "ar_right"));
+        assertTrue(f.commands.get(0), f.commands.get(0).endsWith("done; sh ./bin/ctl.sh req 'mark' 'ar_right')"));
+        assertEquals("not one of its actions' arguments", -1, f.req(p, "mark", "other"));
+        assertEquals("nor without one", -1, f.req(p, "mark"));
+        assertEquals(1, f.commands.size());
+        assertEquals("ok", AddonCtl.result("mark:7:ok", "mark", 7));
+    }
+
     @Test public void whatAnActionSaysAfterItsRequest() throws Exception {
         AddonPage.Control c = AddonPage.parse("example.colors", "schema=1\ntitle=Example Colors\nresults=eg.res.exa\n"
             + "control.1.type=action\ncontrol.1.label=Restore\ncontrol.1.request=restore\n"

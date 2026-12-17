@@ -94,9 +94,12 @@ public class AddonCtl {
     }
 
     /** Sends page's request verb (one of its actions) with its package's ctl.sh req: the seq it answers, or -1 when it wasn't sent or didn't answer one. */
-    public long req(AddonPage page, String verb) {
-        if (page.results == null || page.action(verb) == null) return -1;
-        Reply r = root(inFolder(page.id, new String[0], "sh ./bin/ctl.sh req " + quote(verb)));
+    public long req(AddonPage page, String verb) { return req(page, verb, ""); }
+
+    /** As req(page, verb), with the action's argument arg ("" for none) after the verb. */
+    public long req(AddonPage page, String verb, String arg) {
+        if (page.results == null || page.action(verb, arg) == null) return -1;
+        Reply r = root(inFolder(page.id, new String[0], "sh ./bin/ctl.sh req " + quote(verb) + (arg.isEmpty() ? "" : " " + quote(arg))));
         if (!r.ok()) return -1;
         for (String line : r.output.split("\n")) {
             String t = line.trim();

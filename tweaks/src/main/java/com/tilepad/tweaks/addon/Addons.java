@@ -237,7 +237,7 @@ public final class Addons {
         final List<AddonCtl.Loaded> pages = loaded;
         worker.execute(new Runnable() { @Override public void run() {
             String word = null;
-            long seq = ctl.req(p, c.request);
+            long seq = ctl.req(p, c.request, c.arg);
             if (seq >= 0) {
                 long end = android.os.SystemClock.uptimeMillis() + c.timeoutS * 1000L;
                 while (word == null && android.os.SystemClock.uptimeMillis() < end) {
