@@ -1061,15 +1061,17 @@ is skipped, and the page says how many were skipped. Keys it doesn't know are ig
 | `temperature` | `prop`, `label`, `min`, `max`, `default`, in °C, stored with one decimal. It's shown and stepped in whole degrees of the unit that `unitprop` names: °C while that property reads `C`, otherwise °F. |
 | `choices` | `prop`, `default`, `option.M=value\|label\|note` (two to 16; the note shows under the chosen one), `label` (a note above), `layout` (`vertical` or `horizontal`; without it, side by side only when every label fits). |
 | `color` | `prop`, `label`, `default` (`RRGGBB`, one of a palette's colors), `palette`: a palette's name, or a template that gives one. The row shows the color and its name; a tap opens the palette's swatches, 48 dp each, 16 to a row. |
-| `action` | `label`, `request` (the verb sent to `ctl.sh req`), optional `confirm.title`, `confirm.text` and `confirm.button` to ask first, `result.WORD=text` for each answer, `timeout` (seconds, 15, at most 120). |
+| `action` | `label`, `request` (the verb sent to `ctl.sh req`), optional `arg` (one value sent after the verb, by the rule for values below), optional `confirm.title`, `confirm.text` and `confirm.button` to ask first, `result.WORD=text` for each answer, `timeout` (seconds, 15, at most 120). |
 | `heading` | `label`: a group's name. |
 | `note` | `text` (a template), and `problem=1` to draw it as a problem. |
 
-A setting's `prop` must be a `persist.` property of at most 31 characters, and each property belongs
-to one control. Until it's set, a control shows its `default`. A setting is sent to `ctl.sh` by its
+A setting's `prop` is a property of at most 31 characters, not a `ro.`, `ctl.` or `init.` one, and
+each property belongs to one control. A `persist.` property keeps its value through a restart; any
+other is gone after one, for a setting that should end there (a log kept until the car is turned
+off, say). Until it's set, a control shows its `default`. A setting is sent to `ctl.sh` by its
 `key`, which defaults to what follows the property's second word (`persist.exa.lv` is `lv`,
-`persist.exa.seat.hb` is `seat.hb`); `key=` sets another, and a property without a second word
-needs it.
+`persist.exa.seat.hb` is `seat.hb`, `debug.exa.trace` is `trace`); `key=` sets another, and a
+property without a second word needs it.
 
 A **condition** (`when`) is clauses joined by ` and `: `prop = v`, `prop != v`, `prop in a,b,c`,
 `prop set` or `prop unset`. An unset setting counts as its default. A **template** is text with
@@ -1083,10 +1085,10 @@ always one the page allows for that control.
 - `sh ./bin/ctl.sh set <key> <value>` saves a setting. Exit 0 when it's saved. Otherwise print an
   `error=` line: `bad_value`, `unknown_name` or `setprop_failed` each get their own message, and
   anything else says the command didn't finish.
-- `sh ./bin/ctl.sh req <verb>` starts a request and prints `seq=<n>`, a number larger than any
-  before. When it's done, the package sets its `results` property to `<verb>:<seq>:<word>`. Tilepad waits up
-  to the action's timeout, then shows the action's `result.<word>` text, or the word itself. One
-  request runs at a time.
+- `sh ./bin/ctl.sh req <verb>`, or `req <verb> <arg>` for an action with an `arg`, starts a
+  request and prints `seq=<n>`, a number larger than any before. When it's done, the package sets
+  its `results` property to `<verb>:<seq>:<word>`. Tilepad waits up to the action's timeout, then
+  shows the action's `result.<word>` text, or the word itself. One request runs at a time.
 
 A command still running after 30 s is stopped.
 

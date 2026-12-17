@@ -110,6 +110,35 @@ public class AddonPageTest {
         assertTrue("a persist. property without a second word needs a key", p.problems.toString().contains("control 6: no key"));
     }
 
+    @Test public void settingsMayEndAtARestartButNotBeReadOnly() throws Exception {
+        AddonPage p = AddonPage.parse("x.pkg", "schema=1\ntitle=X\n"
+            + "control.1.type=toggle\ncontrol.1.prop=debug.eg.trace\ncontrol.1.label=Trace until the car is off\n"
+            + "control.2.type=toggle\ncontrol.2.prop=ro.eg.fixed\ncontrol.2.label=Fixed\n"
+            + "control.3.type=toggle\ncontrol.3.prop=ctl.start\ncontrol.3.label=Start\n"
+            + "control.4.type=toggle\ncontrol.4.prop=init.svc.adbd\ncontrol.4.label=ADB\n");
+        assertEquals(1, p.controls.size());
+        assertEquals("debug.eg.trace", p.controls.get(0).prop);
+        assertEquals("the key follows the second word, as for persist.", "trace", p.controls.get(0).key);
+        assertTrue(p.problems.toString(), p.problems.toString().contains("control 2: its prop isn't a property Tilepad takes"));
+        assertTrue("ctl. starts and stops services", p.problems.toString().contains("control 3: its prop isn't a property Tilepad takes"));
+        assertTrue("init. is init's own", p.problems.toString().contains("control 4: its prop isn't a property Tilepad takes"));
+    }
+
+    @Test public void actionsMayTakeOneArgument() throws Exception {
+        AddonPage p = AddonPage.parse("x.pkg", "schema=1\ntitle=X\nresults=eg.res.x\n"
+            + "control.1.type=action\ncontrol.1.label=Mark: arrow wrong\ncontrol.1.request=mark\ncontrol.1.arg=ar_right\n"
+            + "control.2.type=action\ncontrol.2.label=Mark: other\ncontrol.2.request=mark\ncontrol.2.arg=other\n"
+            + "control.3.type=action\ncontrol.3.label=Clear\ncontrol.3.request=clear_logs\n"
+            + "control.4.type=action\ncontrol.4.label=Bad\ncontrol.4.request=mark\ncontrol.4.arg=a b\n");
+        assertEquals(3, p.controls.size());
+        assertEquals("ar_right", p.action("mark", "ar_right").arg);
+        assertEquals("Mark: other", p.action("mark", "other").label);
+        assertNull("not one of its arguments", p.action("mark", "spinner"));
+        assertNull("mark always has one", p.action("mark"));
+        assertEquals("", p.action("clear_logs").arg);
+        assertTrue(p.problems.toString(), p.problems.toString().contains("control 4: its arg isn't a value Tilepad sends"));
+    }
+
     @Test public void keyCanBeGiven() throws Exception {
         AddonPage p = AddonPage.parse("other", "schema=1\ntitle=O\ncontrol.1.type=toggle\ncontrol.1.prop=persist.other.on\ncontrol.1.key=on\ncontrol.1.label=On\n");
         assertEquals("on", p.controls.get(0).key);

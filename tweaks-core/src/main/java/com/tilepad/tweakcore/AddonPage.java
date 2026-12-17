@@ -32,10 +32,11 @@ import java.util.TreeMap;
  *                  property that's C or F; F when unset): shown and stepped by degrees of that unit
  *     choices      prop, default, option.M=value|label|note, layout=vertical|horizontal, label (a note above)
  *     color        prop, label, default (RRGGBB), palette (a template naming one of the palettes)
- *     action       label, request (a ctl.sh req verb), confirm.title, confirm.text, confirm.button,
- *                  result.WORD=text, timeout (seconds, 15; at most 120)
+ *     action       label, request (a ctl.sh req verb), arg (one value sent after it), confirm.title,
+ *                  confirm.text, confirm.button, result.WORD=text, timeout (seconds, 15; at most 120)
  *     heading      label;  note  text (a template), problem=1
- *     each may have when=…; a setting's name in ctl.sh is prop after persist.<word>., or key=…
+ *     each may have when=…; a setting's prop is any property but a ro. one (persist. ones survive a
+ *     restart); its name in ctl.sh is what follows prop's second word, or key=…
  * A condition is clauses joined by " and ": prop = v, prop != v, prop in a,b,c, prop set, prop unset.
  * No Android, so it can be tested on the host.
  */
@@ -84,6 +85,8 @@ public final class AddonPage {
         /** The system property it shows (and sets, through ctl.sh as key). */
         public String prop, key;
         public String label, text, def, on, off, unit, zero, unitprop, palette, request;
+        /** An action's argument, sent after its verb; "" for none. */
+        public String arg = "";
         public String confirmTitle, confirmText, confirmButton;
         public int min, max, step = 1, of, timeoutS = 15;
         public List<Option> options = Collections.emptyList();
@@ -213,6 +216,8 @@ public final class AddonPage {
                 c.request = p.getProperty(at + "request", "").trim();
                 if (c.label == null) return "no label";
                 if (!c.request.matches("[a-z0-9_]{1,32}")) return "its request isn't a verb Tilepad sends";
+                c.arg = p.getProperty(at + "arg", "").trim();
+                if (!c.arg.isEmpty() && !value(c.arg)) return "its arg isn't a value Tilepad sends";
                 if (!named) return "an action needs the page's results= for its answers";
                 c.confirmTitle = text(p.getProperty(at + "confirm.title"), MAX_LABEL);
                 c.confirmText = text(p.getProperty(at + "confirm.text"), MAX_TEXT);
@@ -234,10 +239,12 @@ public final class AddonPage {
                 break;
         }
         c.prop = p.getProperty(at + "prop", "").trim();
-        if (!propName(c.prop) || !c.prop.startsWith("persist.")) return "its prop isn't a persist. property Tilepad takes";
+        // ro. can't be changed, ctl. starts and stops services, init. is init's own state
+        if (!propName(c.prop) || c.prop.startsWith("ro.") || c.prop.startsWith("ctl.") || c.prop.startsWith("init."))
+            return "its prop isn't a property Tilepad takes";
         if (!props.add(c.prop)) return "its prop is already set by another control";
-        // persist.<word>.<key>: the key is what follows the package's own word
-        int word = c.prop.indexOf('.', "persist.".length());
+        // <first>.<word>.<key> (persist.<word>.<key>): the key is what follows the package's own word
+        int first = c.prop.indexOf('.'), word = first > 0 ? c.prop.indexOf('.', first + 1) : -1;
         c.key = p.getProperty(at + "key", word > 0 ? c.prop.substring(word + 1) : "").trim();
         if (!c.key.matches("[a-z0-9_][a-z0-9_.]{0,63}")) return "no key for its ctl.sh";
         String def = p.getProperty(at + "default", "").trim();
@@ -338,9 +345,12 @@ public final class AddonPage {
         return null;
     }
 
-    /** The action control that sends request verb, or null. */
-    public Control action(String verb) {
-        for (Control c : controls) if (c.type == Type.ACTION && c.request.equals(verb)) return c;
+    /** The action control that sends request verb with no argument, or null. */
+    public Control action(String verb) { return action(verb, ""); }
+
+    /** The action control that sends request verb with argument arg ("" for none), or null. */
+    public Control action(String verb, String arg) {
+        for (Control c : controls) if (c.type == Type.ACTION && c.request.equals(verb) && c.arg.equals(arg)) return c;
         return null;
     }
 
