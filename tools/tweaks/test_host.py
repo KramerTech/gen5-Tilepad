@@ -19,7 +19,7 @@ def main():
     classes = ROOT / "build/tweaks-host-tests"
     classes.mkdir(parents=True, exist_ok=True)
     core = ROOT / "tweaks-core/src/main/java/com/tilepad/tweakcore"
-    sources = [core / (n + ".java") for n in ("Config", "Files", "DstRules", "HeaterPolicy", "VentilationPolicy", "SeatClimate", "DexIndex", "VehicleNames", "LivePatch", "LivePatchTweaks", "Migration", "WirelessFeatures", "ClimatePolicy", "VehicleLocation", "ChargeAwayPolicy", "ProjectionPolicy", "CompatReport", "Firmware", "Transaction", "OtaClient", "SelfUpdate", "ZipProbe")]
+    sources = [core / (n + ".java") for n in ("Config", "Files", "DstRules", "HeaterPolicy", "VentilationPolicy", "SeatClimate", "DexIndex", "VehicleNames", "LivePatch", "LivePatchTweaks", "Migration", "WirelessFeatures", "ClimatePolicy", "VehicleLocation", "ChargeAwayPolicy", "ProjectionPolicy", "CompatReport", "Firmware", "Transaction", "OtaClient", "SelfUpdate", "ZipProbe", "AddonPage", "AddonCtl", "PackageFolder")]
     pure_names = ("AdbSnapshot", "TweaksSnapshot", "ConnectionSnapshot", "TileSpec", "TileOrder", "TileSupport", "GridMath", "SlotGridMath", "TileSlots", "ClimateTiles", "LabelWrap", "SearchFilter", "NemesisDescriptor", "PreconPresenter", "PreconditioningCheck", "BatteryStatus", "BatteryTemperature", "PreconditioningProfile", "PreconditioningSnapshot", "PreconditioningController", "VehiclePort", "OdexCode")
     # Tilepad 1.3's patcher, for the PC tools that check the recipes the LivePatch packs are made from.
     sources.append(ROOT / "tools/tweaks/PatchManager.java")
