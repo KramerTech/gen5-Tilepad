@@ -1,6 +1,7 @@
 package com.tilepad.tweakcore;
 
 import java.util.Arrays;
+import java.util.Locale;
 
 /** Hysteresis and the exact stock economic-charge array layout. No I/O. */
 public final class ChargeAwayPolicy {
@@ -11,6 +12,15 @@ public final class ChargeAwayPolicy {
         double h = Math.sin(a / 2) * Math.sin(a / 2) + Math.cos(Math.toRadians(lat1))
             * Math.cos(Math.toRadians(lat2)) * Math.sin(b / 2) * Math.sin(b / 2);
         return 6371008.8 * 2 * Math.asin(Math.sqrt(Math.max(0, Math.min(1, h))));
+    }
+    /**
+     * The distance as the status shows it: tenths of a mile near the 1 and 1.5 mile limits, whole miles
+     * from 2 on. Each new text is written to storage and the log, so it mustn't change at every reading.
+     * The support log hides "<number> miles from Home": keep that wording (UsbReport).
+     */
+    public static String fromHome(double metres) {
+        double miles = metres / MILE_M;
+        return String.format(Locale.US, miles < 2 ? "%.1f miles from Home. " : "%.0f miles from Home. ", miles);
     }
     public static Zone zone(Zone before, double metres, double accuracy) {
         if (Double.isNaN(metres) || Double.isInfinite(metres) || metres < 0 || accuracy < 0 || Double.isNaN(accuracy)
