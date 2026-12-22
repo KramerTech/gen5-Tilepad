@@ -6,7 +6,6 @@ import android.content.DialogInterface;
 import android.content.pm.ApplicationInfo;
 import android.content.res.Configuration;
 import android.content.res.Resources;
-import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.ColorMatrix;
 import android.graphics.ColorMatrixColorFilter;
@@ -33,6 +32,16 @@ public final class TweaksActivity extends Activity {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
     private Properties values = new Properties();
+    /** Files and pictures the page shows: apart from the worker, whose root commands can take a minute. */
+    private final ExecutorService reader = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, new LinkedBlockingQueue<Runnable>(), new ThreadFactory() {
+        @Override public Thread newThread(final Runnable work) {
+            return new Thread(new Runnable() { @Override public void run() {
+                // Below the main thread, but above Android's background group, which is held to a sliver of the CPU.
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND + android.os.Process.THREAD_PRIORITY_MORE_FAVORABLE);
+                work.run();
+            } }, "tweaks-reader");
+        }
+    }, new ThreadPoolExecutor.DiscardPolicy()); // work asked for after the screen closed is dropped
     /** unavailable.<id> from one background compatibility audit after the settings load. */
     private final Properties audit = new Properties();
     private boolean audited;
@@ -44,6 +53,12 @@ public final class TweaksActivity extends Activity {
     private static final String BUTTONS = "com.android.btsettings";
     private LinearLayout controls;
     private ScrollView railScroll, controlScroll, helpScroll;
+    /** The header's state word: see notice(). */
+    private TextView stateView;
+    /** The left pane and its divider, then the selected entry's panes. */
+    private LinearLayout panes;
+    /** The left pane's entries, in the order of entries. */
+    private final List<TextView> tabs = new ArrayList<>();
     private boolean preview, busy = true, ready;
     private String error;
     private boolean capturingHome;
@@ -73,8 +88,6 @@ public final class TweaksActivity extends Activity {
     private final Runnable saveFlush = new Runnable() { @Override public void run() { flushEdits(); } };
     private int selected, bg, ink, muted, line, accent = 0xff00b5de;
     private TweakInfo[] entries;
-    /** A left-pane entry was just chosen: the next render scrolls it fully into view. */
-    private boolean revealSelection;
     /** Problem text: the day red, and a lighter red at night, 4.5:1 or better on either page and in dialogs. */
     private int problemInk = 0xffb54b30;
     @Override public void onCreate(Bundle state) {
@@ -90,17 +103,17 @@ public final class TweaksActivity extends Activity {
             try { values.load(new java.io.StringReader(getPreferences(0).getString("preview", ""))); } catch (Exception ignored) { }
         }
         try { stock = getPackageManager().getResourcesForApplication("com.hkmc.daudio.app.ev3"); } catch (Exception ignored) { }
-        try { climate = getPackageManager().getResourcesForApplication(CLIMATE); } catch (Exception ignored) { }
         edits.reset(values); render(); refresh();
     }
-    @Override protected void onResume() { super.onResume(); if (ready && !busy && !edits.hasWork()) refresh(); main.post(liveRefresh); }
-    @Override public void onConfigurationChanged(Configuration config) { super.onConfigurationChanged(config); render(); }
+    @Override protected void onResume() { super.onResume(); resumed = true; if (ready && !busy && !edits.hasWork()) refresh(); main.post(liveRefresh); }
+    @Override public void onConfigurationChanged(Configuration config) { super.onConfigurationChanged(config); pictures.clear(); render(); }
     @Override protected void onPause() {
+        resumed = false;
         main.removeCallbacks(saveFlush); main.removeCallbacks(liveRefresh);
         if (edits.hasWork()) flushEdits();
         super.onPause();
     }
-    @Override protected void onDestroy() { hideInstallPanel(); main.removeCallbacksAndMessages(null); worker.shutdown(); super.onDestroy(); }
+    @Override protected void onDestroy() { hideInstallPanel(); main.removeCallbacksAndMessages(null); pictures.clear(); worker.shutdown(); reader.shutdownNow(); super.onDestroy(); }
     private int dp(float n) { return Math.round(n * getResources().getDisplayMetrics().density); }
     private int stockId(String type, String name) { return stock == null ? 0 : stock.getIdentifier(name, type, "com.hkmc.daudio.app.ev3"); }
     private int color(String name, int fallback) {
@@ -131,7 +144,6 @@ public final class TweaksActivity extends Activity {
         // Fetched per render, so a day/night switch picks up the matching art.
         try { buttons = getPackageManager().getResourcesForApplication(BUTTONS); } catch (Exception e) { buttons = null; }
         final boolean firstLayout = railScroll == null || railScroll.getHeight() == 0;
-        final View[] selectedTab = new View[1];
         final int railY = firstLayout ? 0 : railScroll.getScrollY();
         final int controlY = controlScroll == null ? 0 : controlScroll.getScrollY();
         final int helpY = helpScroll == null ? 0 : helpScroll.getScrollY();
@@ -145,61 +157,94 @@ public final class TweaksActivity extends Activity {
         FrameLayout header = new FrameLayout(this);
         TextView title = text("Tweaks and Settings", 28, ink); title.setTypeface(null, Typeface.BOLD); title.setGravity(Gravity.CENTER);
         header.addView(title, new FrameLayout.LayoutParams(-1, -1));
-        String notice = preview ? "Preview" : edits.hasWork() ? "Saving…" : busy ? (capturingHome || savingReport ? "Saving…" : step == Step.CHECKING ? "Checking…" : removing != null ? "Removing…" : updating() ? "Updating…" : "Reading settings…") : "true".equals(values.getProperty("restart")) ? "Restart required" : "";
-        TextView state = text(notice, 16, ink); state.setPadding(dp(12), 0, dp(22), 0); state.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
-        header.addView(state, new FrameLayout.LayoutParams(-1, -1));
+        stateView = text(notice(), 16, ink); stateView.setPadding(dp(12), 0, dp(22), 0); stateView.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        header.addView(stateView, new FrameLayout.LayoutParams(-1, -1));
         root.addView(header, new LinearLayout.LayoutParams(-1, dp(60))); divider(root);
-        LinearLayout panes = new LinearLayout(this); root.addView(panes, new LinearLayout.LayoutParams(-1, 0, 1));
-        // Match the stock 250 / 600 / 426 dp split and scale down together on smaller screens.
-        float width = getResources().getDisplayMetrics().widthPixels / getResources().getDisplayMetrics().density;
-        float scale = Math.min(1f, width / 1278f);
+        panes = new LinearLayout(this); root.addView(panes, new LinearLayout.LayoutParams(-1, 0, 1));
         railScroll = scroller("Tweak names"); LinearLayout rail = column(); railScroll.addView(rail);
-        panes.addView(railScroll, new LinearLayout.LayoutParams(dp(250 * scale), -1)); verticalDivider(panes);
+        panes.addView(railScroll, new LinearLayout.LayoutParams(dp(250 * scale()), -1)); verticalDivider(panes);
+        tabs.clear();
         for (int i = 0; i < entries.length; i++) {
-            final int index = i; TweakInfo item = entries[i];
-            TextView tab = text(item.railTitle(), 26, i == selected ? accent : ink);
-            // System Tiles, Support and Package Manager aren't tweaks: a mark sets each apart.
-            if (item == TweakInfo.TILES || item == TweakInfo.SUPPORT || item == TweakInfo.UPDATES) {
-                int c = i == selected ? accent : ink;
-                tab.setCompoundDrawablesWithIntrinsicBounds(item == TweakInfo.TILES ? tilesMark(c, dp(28))
-                    : item == TweakInfo.SUPPORT ? helpMark(c, dp(28)) : updateMark(c, dp(28)), null, null, null);
-                tab.setCompoundDrawablePadding(dp(12));
-            }
-            tab.setPadding(dp(14), dp(10), dp(14), dp(10)); tab.setMinHeight(dp(72));
-            if (i == selected) selectedTab[0] = tab;
-            tab.setSelected(i == selected); tab.setFocusable(true); tab.setClickable(true);
+            final int index = i;
+            TextView tab = text(entries[i].railTitle(), 26, ink);
+            tab.setMinHeight(dp(72)); tab.setFocusable(true); tab.setClickable(true);
+            style(tab, entries[i], i == selected);
             // The capture or update belongs to this pane: the others wait until it finishes.
             if ((savingReport || updating()) && i != selected) { tab.setEnabled(false); tab.setAlpha(.4f); }
-            tab.setBackground(drawable("bt_list_selector", selector(i == selected)));
-            tab.setContentDescription(item.railTitle() + (i == selected ? ", selected" : ""));
             tab.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
                 if (selected == index || savingReport || updating()) return;
                 if (edits.hasWork()) { main.removeCallbacks(saveFlush); flushEdits(); }
+                int before = selected;
                 selected = index; reportNotice = null; if (ready) error = null; getPreferences(0).edit().putInt("selected", selected).apply();
-                controlScroll.scrollTo(0, 0); helpScroll.scrollTo(0, 0); revealSelection = true; render();
+                switchPage(before);
             } });
-            rail.addView(tab, new LinearLayout.LayoutParams(-1, -2)); divider(rail);
+            tabs.add(tab); rail.addView(tab, new LinearLayout.LayoutParams(-1, -2)); divider(rail);
         }
+        page(entries[selected]);
+        final ScrollView railView = railScroll, controlView = controlScroll, helpView = helpScroll;
+        final View selectedTab = tabs.get(selected);
+        railView.post(new Runnable() { @Override public void run() {
+            railView.scrollTo(0, firstLayout ? selectedTab.getTop() : railY);
+            controlView.scrollTo(0, controlY); helpView.scrollTo(0, helpY);
+        } });
+    }
+    /** The stock 250 / 600 / 426 dp split, scaled down together on smaller screens. */
+    private float scale() {
+        float width = getResources().getDisplayMetrics().widthPixels / getResources().getDisplayMetrics().density;
+        return Math.min(1f, width / 1278f);
+    }
+    /** What shows whether a left-pane entry is the selected one. */
+    private void style(TextView tab, TweakInfo item, boolean chosen) {
+        int c = chosen ? accent : ink;
+        tab.setTextColor(c);
+        // System Tiles, Support and Package Manager aren't tweaks: a mark sets each apart.
+        if (item == TweakInfo.TILES || item == TweakInfo.SUPPORT || item == TweakInfo.UPDATES) {
+            tab.setCompoundDrawablesWithIntrinsicBounds(item == TweakInfo.TILES ? tilesMark(c, dp(28))
+                : item == TweakInfo.SUPPORT ? helpMark(c, dp(28)) : updateMark(c, dp(28)), null, null, null);
+            tab.setCompoundDrawablePadding(dp(12));
+        }
+        tab.setPadding(dp(14), dp(10), dp(14), dp(10));
+        tab.setSelected(chosen);
+        tab.setBackground(drawable("bt_list_selector", selector(chosen)));
+        tab.setContentDescription(item.railTitle() + (chosen ? ", selected" : ""));
+    }
+    /**
+     * Another entry was chosen (before: the last one): only the two entries and the panes beside them
+     * change, so the left pane keeps its views and place.
+     */
+    private void switchPage(int before) {
+        values = edits.display();
+        stateView.setText(notice());
+        style(tabs.get(before), entries[before], false);
+        style(tabs.get(selected), entries[selected], true);
+        // Everything after the left pane and its divider.
+        panes.removeViews(2, panes.getChildCount() - 2);
+        page(entries[selected]);
+        // Fully into view, moving no more than that takes.
+        final ScrollView rail = railScroll; final View tab = tabs.get(selected);
+        rail.post(new Runnable() { @Override public void run() {
+            rail.scrollTo(0, Math.max(Math.min(rail.getScrollY(), tab.getTop()), tab.getBottom() - rail.getHeight()));
+        } });
+    }
+    /** Adds an entry's panes beside the left one, scrolled to their tops. */
+    private void page(TweakInfo item) {
+        liveText = null; pictures.forgetViews();
         controlScroll = scroller("Selected tweak controls"); controls = column(); controls.setPadding(0, 0, 0, dp(24)); controlScroll.addView(controls);
         helpScroll = scroller("Feature explanation"); LinearLayout help = column(); helpScroll.addView(help);
-        final TweakInfo item = entries[selected];
-        if (seatPage(item)) panes.addView(seats(item), new LinearLayout.LayoutParams(0, -1, 1));
+        cardPage = seatPage(item);
+        if (cardPage) panes.addView(seats(item), new LinearLayout.LayoutParams(0, -1, 1));
         else {
-            panes.addView(controlScroll, new LinearLayout.LayoutParams(dp(600 * scale), -1)); verticalDivider(panes);
+            panes.addView(controlScroll, new LinearLayout.LayoutParams(dp(600 * scale()), -1)); verticalDivider(panes);
             if (item == TweakInfo.SUPPORT) support(); else if (item == TweakInfo.UPDATES) packageManager();
             else if (item == TweakInfo.TILES) systemTiles(); else tweak(item);
             panes.addView(helpScroll, new LinearLayout.LayoutParams(0, -1, 1));
             TextView description = text(item.help, 24, ink); description.setGravity(Gravity.TOP); description.setLineSpacing(dp(3), 1f);
             description.setPadding(dp(30), dp(24), dp(30), dp(30)); help.addView(description, new LinearLayout.LayoutParams(-1, -2));
         }
-        final ScrollView railView = railScroll, controlView = controlScroll, helpView = helpScroll;
-        final boolean reveal = revealSelection; revealSelection = false;
-        railView.post(new Runnable() { @Override public void run() {
-            int y = firstLayout ? selectedTab[0].getTop() : railY;
-            // Only when an entry was just chosen, so a refresh never moves a pane being scrolled.
-            if (reveal) y = Math.max(Math.min(y, selectedTab[0].getTop()), selectedTab[0].getBottom() - railView.getHeight());
-            railView.scrollTo(0, y); controlView.scrollTo(0, controlY); helpView.scrollTo(0, helpY);
-        } });
+    }
+    /** The header's state word: "Saving…", "Checking…", "Updating…", "Reading settings…", "Restart required" or nothing. */
+    private String notice() {
+        return preview ? "Preview" : edits.hasWork() ? "Saving…" : busy ? (capturingHome || savingReport ? "Saving…" : step == Step.CHECKING ? "Checking…" : removing != null ? "Removing…" : updating() ? "Updating…" : "Reading settings…") : "true".equals(values.getProperty("restart")) ? "Restart required" : "";
     }
     /** The middle pane for a tweak: its checkbox, state, compatibility issue and settings. */
     private void tweak(TweakInfo item) {
@@ -1032,35 +1077,45 @@ public final class TweaksActivity extends Activity {
     private static boolean compatibility(String message) { return message.contains("help add compatibility"); }
     /** Each tweak's latest status as the runtime last wrote it, re-read every two seconds while shown. */
     private final Properties live = new Properties();
-    private final Runnable liveRefresh = new Runnable() { @Override public void run() {
-        boolean changed = false;
+    private static final List<String> LIVE_FILES = liveFiles();
+    private static List<String> liveFiles() {
         List<String> files = new ArrayList<>(Arrays.asList(Config.IDS));
-        files.add("heaters.started"); files.add("ventilation.started");
-        for (String id : files) {
-            String now;
-            try { now = new String(com.tilepad.tweakcore.Files.read(new java.io.File(Platform.LIVE, id)), "UTF-8"); }
-            catch (Exception e) { continue; }
-            if (!now.equals(live.getProperty(id))) { live.setProperty(id, now); changed = true; }
+        files.add("heaters" + LiveFiles.STARTED); files.add("ventilation" + LiveFiles.STARTED);
+        return files;
+    }
+    /** The status text on the page shown; null when it shows none. */
+    private TextView liveText;
+    /** The entry shown is the page of cards for Automatic Heaters or Automatic Ventilation. */
+    private boolean cardPage;
+    private boolean liveReading, resumed;
+    private final Runnable liveRefresh = new Runnable() { @Override public void run() {
+        if (!liveReading) {
+            liveReading = true;
+            reader.execute(new Runnable() { @Override public void run() {
+                final Map<String, String> read = LiveFiles.read(Platform.LIVE, LIVE_FILES);
+                main.post(new Runnable() { @Override public void run() { liveReading = false; if (resumed) showLive(read); } });
+            } });
         }
-        if (changed && ready) render();
         main.postDelayed(this, 2000);
     } };
+    /** Takes the statuses just read, and draws again only what shows one that changed. */
+    private void showLive(Map<String, String> read) {
+        Set<String> changed = LiveFiles.take(live, read);
+        String page = entries[selected].id;
+        if (!ready || !LiveFiles.shows(page, cardPage, changed)) return;
+        String now = liveStatus(page);
+        if (cardPage || liveText == null || now.isEmpty()) render(); else liveText.setText(styled(now));
+    }
     private String liveStatus(String id) { return live.getProperty(id, values.getProperty("status." + id, "")); }
     /** A running tweak's own report, which can change at any moment: a pulsing green dot leads it. */
     private void live(String label) {
         LinearLayout row = new LinearLayout(this); row.setGravity(Gravity.TOP); row.setPadding(dp(30), dp(16), dp(24), dp(16));
-        View dot = new View(this);
-        GradientDrawable circle = new GradientDrawable(); circle.setShape(GradientDrawable.OVAL); circle.setColor(0xff34d27b);
-        dot.setBackground(circle);
-        android.view.animation.AlphaAnimation pulse = new android.view.animation.AlphaAnimation(1f, .25f);
-        pulse.setDuration(900); pulse.setRepeatMode(android.view.animation.Animation.REVERSE); pulse.setRepeatCount(android.view.animation.Animation.INFINITE);
-        dot.startAnimation(pulse);
         // Centred on the first line of 22sp text.
         LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(dp(12), dp(12)); at.topMargin = dp(11);
-        row.addView(dot, at);
+        row.addView(new PulsingDot(this), at);
         TextView text = text(label, 22, muted); text.setPadding(dp(14), 0, 0, 0);
         row.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
-        controls.addView(row);
+        controls.addView(row); liveText = text;
     }
     private void progress(String label) {
         LinearLayout row = new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL); row.setPadding(dp(30), dp(16), dp(24), dp(16));
@@ -1079,8 +1134,7 @@ public final class TweaksActivity extends Activity {
     private static final String CLIMATE = "com.hkmc.telematics.service.apps.climate";
     private static final String[] LEVELS = {"Low", "Medium", "High"};
     /** The car's climate app, whose own pictures of each seat level (and the steering wheel) the cards show. */
-    private Resources climate;
-    private final Map<String, Bitmap> pictures = new HashMap<>();
+    private final Pictures pictures = new Pictures(this, CLIMATE, reader, main);
 
     /** No heater (or no ventilated seat) on this trim: the old pane says so instead of offering the tweak. */
     private boolean absent(TweakInfo item) {
@@ -1173,7 +1227,7 @@ public final class TweaksActivity extends Activity {
         card.setBackground(cardBackground(fired ? startedEdge(true) : 0, on && wheel, 0x26));
         LinearLayout inner = column(); inner.setGravity(Gravity.CENTER); inner.setPadding(dp(13), dp(40), dp(13), dp(13));
         ImageView picture = new ImageView(this); picture.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        show(picture, picture("clm_bg_driveronly_steeringwheel"), on && wheel);
+        show(picture, "clm_bg_driveronly_steeringwheel", on && wheel);
         picture.setContentDescription("Steering wheel");
         inner.addView(picture, new LinearLayout.LayoutParams(dp(120), dp(120)));
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-2, dp(36)); sp.topMargin = dp(16);
@@ -1219,7 +1273,7 @@ public final class TweaksActivity extends Activity {
         // Yellow is tinted more by day, or it reads as beige.
         card.setBackground(cardBackground(fired ? startedEdge(heat) : waiting ? waitingEdge() : 0, on && levelOn, waiting && !night() ? 0x40 : 0x26));
         ImageView picture = new ImageView(this); picture.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        show(picture, picture("clm_bg_" + seat + (heat ? "_heat_0" : "_vent_0") + level), on && levelOn);
+        show(picture, "clm_bg_" + seat + (heat ? "_heat_0" : "_vent_0") + level, on && levelOn);
         picture.setContentDescription(seatLabel + ", " + LEVELS[level - 1].toLowerCase(Locale.US) + (heat ? " heat" : " ventilation"));
         card.addView(picture, new LinearLayout.LayoutParams(dp(43), dp(52)));
         LinearLayout words = column(); words.setPadding(dp(8), 0, dp(8), 0);
@@ -1290,33 +1344,13 @@ public final class TweaksActivity extends Activity {
         return d;
     }
     /** Greyed and faded while that level (or the tweak) is off. */
-    private static void show(ImageView v, Bitmap b, boolean on) {
-        if (b != null) v.setImageBitmap(b);
+    private void show(ImageView v, String picture, boolean on) {
+        pictures.show(picture, v);
         if (on) { v.setAlpha(1f); v.clearColorFilter(); return; }
-        ColorMatrix grey = new ColorMatrix(); grey.setSaturation(0);
-        v.setColorFilter(new ColorMatrixColorFilter(grey)); v.setAlpha(.3f);
+        v.setColorFilter(GREY); v.setAlpha(.3f);
     }
-    /** The climate app's own picture, cropped to what it draws; null where this firmware has none. */
-    private Bitmap picture(String name) {
-        if (pictures.containsKey(name)) return pictures.get(name);
-        Bitmap out = null;
-        try {
-            int id = climate == null ? 0 : climate.getIdentifier(name, "drawable", CLIMATE);
-            Drawable d = id == 0 ? null : climate.getDrawable(id);
-            if (d instanceof BitmapDrawable) out = cropped(((BitmapDrawable) d).getBitmap());
-        } catch (Exception ignored) { }
-        pictures.put(name, out);
-        return out;
-    }
-    private static Bitmap cropped(Bitmap b) {
-        int w = b.getWidth(), h = b.getHeight(), left = w, top = h, right = -1, bottom = -1;
-        int[] row = new int[w];
-        for (int y = 0; y < h; y++) {
-            b.getPixels(row, 0, w, 0, y, w, 1);
-            for (int x = 0; x < w; x++) if ((row[x] >>> 24) > 8) { left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = y; }
-        }
-        return right < 0 ? b : Bitmap.createBitmap(b, left, top, right - left + 1, bottom - top + 1);
-    }
+    private static final ColorFilter GREY = grey();
+    private static ColorFilter grey() { ColorMatrix grey = new ColorMatrix(); grey.setSaturation(0); return new ColorMatrixColorFilter(grey); }
     /** What the runtime started this drive (LIVE/<id>.started), when it's this boot's. */
     private Properties started(String id) {
         Properties p = new Properties();
