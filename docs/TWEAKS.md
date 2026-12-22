@@ -383,6 +383,8 @@ field is an absolute elapsed timestamp, not an age. Haversine distance uses
 1.5 miles to select Away, or inside 1 mile to select Home. Between thresholds the
 last region is retained across restarts, keyed to the saved Home. Unknown initial
 regions and stale/missing fixes leave Scheduled Charging unchanged.
+The status shows tenths of a mile within 2 miles and whole miles beyond: each new text is
+written to storage and the service log.
 
 Only the Scheduled Charging master state is controlled. The native 12-field
 feedback contains nine writable fields; the first eight are copied exactly and
