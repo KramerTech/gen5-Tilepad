@@ -65,7 +65,7 @@ final class ChargeAwayController {
         if (zone == ChargeAwayPolicy.Zone.UNKNOWN) { status("Between 1 and 1.5 miles of Home; keeping **Scheduled Charging** unchanged until a boundary is crossed."); return; }
         int[] current = ScheduledCharging.read();
         boolean wanted = zone == ChargeAwayPolicy.Zone.HOME;
-        String distance = String.format(Locale.US, "%.2f miles from Home. ", metres / ChargeAwayPolicy.MILE_M);
+        String distance = ChargeAwayPolicy.fromHome(metres);
         if (ChargeAwayPolicy.enabled(current) == wanted) {
             pendingMode = -1; attempts = 0;
             status(distance + "**Scheduled Charging** is " + (wanted ? "on." : "off.")); return;
