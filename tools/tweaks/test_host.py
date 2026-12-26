@@ -29,6 +29,7 @@ def main():
     sources.append(ROOT / "tweaks/src/main/java/com/tilepad/tweaks/SettingsEdits.java")
     sources.append(ROOT / "tweaks/src/main/java/com/tilepad/tweaks/Repos.java")
     sources.append(ROOT / "tweaks/src/main/java/com/tilepad/tweaks/TweakInfo.java")
+    sources.append(ROOT / "tweaks/src/main/java/com/tilepad/tweaks/LiveFiles.java")
     sources += tests
     classpath = os.pathsep.join(jars)
     subprocess.run(["javac", "--release", "8", "-encoding", "UTF-8", "-classpath", classpath, "-d", str(classes), *map(str, sources)], check=True, cwd=ROOT)
