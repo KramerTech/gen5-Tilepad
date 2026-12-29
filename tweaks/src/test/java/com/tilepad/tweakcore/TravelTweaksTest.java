@@ -6,6 +6,20 @@ import static org.junit.Assert.*;
 
 public class TravelTweaksTest {
     private static final int[] SCHEDULE = {22, 3, 6, 1, 31, 7, 31, 7, 3, 11, 12, 13};
+    @Test public void theStatusDistanceIsFineNearHomeAndCoarseBeyond() {
+        double mile = ChargeAwayPolicy.MILE_M;
+        assertEquals("0.0 miles from Home. ", ChargeAwayPolicy.fromHome(20));
+        assertEquals("1.5 miles from Home. ", ChargeAwayPolicy.fromHome(1.52 * mile));
+        assertEquals("2.0 miles from Home. ", ChargeAwayPolicy.fromHome(1.99 * mile));
+        assertEquals("2 miles from Home. ", ChargeAwayPolicy.fromHome(2.1 * mile));
+        assertEquals("1234 miles from Home. ", ChargeAwayPolicy.fromHome(1234.4 * mile));
+        // 50 miles at 60 mph, read every ten seconds: a new text about once a mile, not at each of the 300 readings.
+        int texts = 0; String last = "";
+        for (int i = 0; i <= 300; i++) { String now = ChargeAwayPolicy.fromHome(i * mile / 6); if (!now.equals(last)) texts++; last = now; }
+        assertTrue("" + texts, texts <= 62);
+        for (double miles = 0; miles < 300; miles += 0.07)
+            assertEquals("… miles from Home. ", ChargeAwayPolicy.fromHome(miles * mile).replaceAll("\\d+(\\.\\d+)? miles from Home", "… miles from Home"));
+    }
     @Test public void gpsParserUsesGpsNotPassiveOrOtherLocations() throws Exception {
         VehicleLocation f = VehicleLocation.parse("Last Known Locations:\n passive: Location[gps 88,99 acc=1 et=+1s]\n gps: Location[gps 35.1,-78.2 acc=3 accH=4 gpsstatus=3 t=123 et=+1d2h3m4s5ms alt=90]\n");
         assertEquals(35.1, f.latitude, .00001); assertEquals(-78.2, f.longitude, .00001);
