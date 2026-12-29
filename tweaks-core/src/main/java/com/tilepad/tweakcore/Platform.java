@@ -238,7 +238,7 @@ public final class Platform {
         }
         int code = p.waitFor();
         String text = out.toString("UTF-8").trim();
-        if (code != 0) throw new IOException("Command failed (" + code + "): " + text);
+        if (code != 0) throw new CommandFailure(code, text);
         return text;
     }
     public static void initialize() throws Exception {

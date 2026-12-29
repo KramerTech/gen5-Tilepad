@@ -319,8 +319,15 @@ public final class LivePatchTweaks {
             String installedSource = have == null ? null : have.containsKey(SOURCE) ? have.get(SOURCE) : "";
             for (String step : plan(s.tweak, want, switched, installedSource, build == null ? "" : build.source, car.jobs())) {
                 if (step.startsWith("delete ")) car.nemesis("queue", "delete", step.substring(7));
-                else if (step.equals("uninstall")) car.nemesis("queue", "uninstall", s.id());
-                else {
+                else if (step.equals("uninstall")) {
+                    try { car.nemesis("queue", "uninstall", s.id()); }
+                    catch (CommandFailure e) {
+                        // A descriptor can outlive the package's database entry (#88).
+                        // Nothing was queued, so don't report this as a pending change.
+                        if (e.code == 1 && e.output.equals("not installed: " + s.id())) continue;
+                        throw e;
+                    }
+                } else {
                     // Moved into the queue, as from inside a NEMESIS job (postinstall) it must be.
                     File zip = new File(car.work(), s.id() + ".zip");
                     build.write(zip);

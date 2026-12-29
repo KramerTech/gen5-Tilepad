@@ -336,7 +336,7 @@ public class HeaterRuntimeTest {
 """)
 
 production = ROOT / "tweaks-core/src/main/java/com/tilepad/tweakcore"
-names = ["Config", "Files", "Firmware", "HeaterPolicy", "SeatClimate", "TweaksRuntime", "VehicleLocation", "VentilationPolicy", "LivePatchTweaks", "WirelessFeatures", "SelfUpdate", "ZipProbe"]
+names = ["Config", "Files", "Firmware", "HeaterPolicy", "SeatClimate", "TweaksRuntime", "VehicleLocation", "VentilationPolicy", "LivePatchTweaks", "CommandFailure", "WirelessFeatures", "SelfUpdate", "ZipProbe"]
 classes = work / "classes"
 classes.mkdir()
 subprocess.run(

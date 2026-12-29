@@ -128,6 +128,54 @@ public class LivePatchTweaksTest {
         assertEquals("NEMESIS couldn't install this tweak: SystemUI: porting failed, see livepatch-tilepad.consent.log",
             LivePatchTweaks.refusal("consent", true, LivePatchTweaks.jobs(queue)));
     }
+    private static class RemovalCar implements LivePatchTweaks.Car {
+        final List<String> calls = new ArrayList<>();
+        CommandFailure failure = new CommandFailure(1, "not installed: tilepad.consent");
+
+        @Override public String version() { throw new AssertionError(); }
+        @Override public List<String> layouts() { throw new AssertionError(); }
+        @Override public File work() { throw new AssertionError(); }
+        @Override public List<LivePatchTweaks.Job> jobs() { return Collections.emptyList(); }
+        @Override public Map<String, String> installed(String id) {
+            // Both descriptors remain on disk, but only nav is in the package database (#88).
+            return id.equals("tilepad.consent") || id.equals("tilepad.nav") ? Collections.emptyMap() : null;
+        }
+        @Override public String nemesis(String... args) throws IOException {
+            calls.add(String.join(" ", args));
+            if (args[2].equals("tilepad.consent")) throw failure;
+            return "";
+        }
+    }
+
+    @Test public void restoreContinuesPastAnAlreadyRemovedPackage() throws Exception {
+        RemovalCar car = new RemovalCar();
+        File state = temp.newFolder();
+        Transaction tx = new Transaction(state, (next, previous, rollback) -> {
+            assertFalse(rollback);
+            assertEquals(Collections.singletonList("tilepad.nav: uninstall"),
+                LivePatchTweaks.apply(car, state, next, previous));
+        });
+        Config before = tx.load();
+        before.set("consent", "true");
+        Files.store(new File(state, "config.properties"), before.values);
+        Config restored = tx.load();
+        for (String id : Config.IDS) restored.set(id, "false");
+        tx.commitFull(restored);
+        assertEquals(Arrays.asList("queue uninstall tilepad.consent", "queue uninstall tilepad.nav"), car.calls);
+        assertFalse(tx.load().enabled("consent"));
+        assertFalse(new File(state, "pending.properties").exists());
+    }
+
+    @Test public void removalPropagatesOtherQueueFailures() throws Exception {
+        RemovalCar car = new RemovalCar();
+        for (CommandFailure failure : Arrays.asList(new CommandFailure(1, "not installed: tilepad.nav"),
+                new CommandFailure(2, "not installed: tilepad.consent"), new CommandFailure(1, "queue unavailable"))) {
+            car.failure = failure;
+            try { LivePatchTweaks.apply(car, temp.getRoot(), new Config(new Properties()), null); fail(); }
+            catch (CommandFailure expected) { assertSame(failure, expected); }
+        }
+    }
+
     @Test public void applyQueuesOnlyTheSwitchedTweaksAndMovesTheZipIn() throws Exception {
         final File home = temp.newFolder("home2"), work = temp.newFolder("work");
         for (String t : new String[]{"consent", "nav", "popover"}) {
