@@ -186,6 +186,7 @@ ships in a release, and no firmware files are committed.
 | `RootShell` | `nemesis root -c` (what NEMESIS Manager uses) |
 | `third_party/wireless.projection/` | NEMESIS's Enable Wireless Features, which the Wi-Fi tile installs (AGPL-3.0, unchanged) |
 | `tweaks/` | standalone Android settings APK, checkbox rows, help and option pages |
+| `tweaks/…/addon/`, `AddonPage`, `AddonCtl`, `PackageFolder` | pages other packages describe in their `tilepad.properties`: the parser, the checked root commands, and the views (docs/TWEAKS.md) |
 | `tweaks-core/` | shared in-process listeners, OEM adapters, config transactions, the tweak packages (`LivePatchTweaks`) and the move from 1.3 (`Migration`) |
 | `livepatch/` | each tweak package's files: fingerprint dex packs and the track swap tool |
 | `tools/livepatch/` | building porter and the packs, and porting them to every archived image (development only) |
