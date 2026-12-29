@@ -1172,7 +1172,7 @@ public final class TweaksActivity extends Activity {
         boolean allowed = ready && !busy && (on || (!checking && unavailable(item.id).isEmpty()));
         head.addView(toggle(on, true, item.title, allowed, new View.OnClickListener() {
             @Override public void onClick(View v) { switchTweak(item.id, !on); }
-        }), new LinearLayout.LayoutParams(dp(51), dp(29)));
+        }), new LinearLayout.LayoutParams(dp(51), dp(48)));
         LinearLayout words = column(); words.setPadding(dp(12), 0, dp(12), 0);
         LinearLayout titleRow = new LinearLayout(this); titleRow.setGravity(Gravity.CENTER_VERTICAL);
         titleRow.addView(text(item.title, 20, ink), new LinearLayout.LayoutParams(-2, -2));
@@ -1185,12 +1185,12 @@ public final class TweaksActivity extends Activity {
         LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(-2, -2); pp.topMargin = dp(3);
         words.addView(text(heat ? TweakInfo.PASSENGER_HEAT : TweakInfo.PASSENGER_VENTILATION, 14, muted), pp);
         head.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
-        head.addView(units(heat, config.get(heat ? "units" : "ventUnits").equals("F")), new LinearLayout.LayoutParams(dp(86), dp(40)));
+        head.addView(units(heat, config.get(heat ? "units" : "ventUnits").equals("F")), new LinearLayout.LayoutParams(dp(96), dp(48)));
         TextView info = text("i", 20, accent); info.setTypeface(Typeface.SERIF, Typeface.BOLD); info.setGravity(Gravity.CENTER);
-        GradientDrawable ring = new GradientDrawable(); ring.setShape(GradientDrawable.OVAL); ring.setStroke(Math.max(2, dp(1.3f)), line); info.setBackground(ring);
+        GradientDrawable ring = new GradientDrawable(); ring.setShape(GradientDrawable.OVAL); ring.setStroke(Math.max(2, dp(1.3f)), line); info.setBackground(new InsetDrawable(ring, dp(4)));
         info.setContentDescription("How " + item.title + " works"); info.setClickable(true); info.setFocusable(true);
         info.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { explain(item); } });
-        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(dp(40), dp(40)); ip.leftMargin = dp(12);
+        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(dp(48), dp(48)); ip.leftMargin = dp(8);
         head.addView(info, ip);
         page.addView(head, new LinearLayout.LayoutParams(-1, dp(58)));
 
@@ -1225,15 +1225,15 @@ public final class TweaksActivity extends Activity {
         boolean fired = at.length == 2;
         FrameLayout card = new FrameLayout(this);
         card.setBackground(cardBackground(fired ? startedEdge(true) : 0, on && wheel, 0x26));
-        LinearLayout inner = column(); inner.setGravity(Gravity.CENTER); inner.setPadding(dp(13), dp(40), dp(13), dp(13));
+        LinearLayout inner = column(); inner.setGravity(Gravity.CENTER); inner.setPadding(dp(13), dp(40), dp(13), dp(7));
         ImageView picture = new ImageView(this); picture.setScaleType(ImageView.ScaleType.FIT_CENTER);
         show(picture, "clm_bg_driveronly_steeringwheel", on && wheel);
         picture.setContentDescription("Steering wheel");
         inner.addView(picture, new LinearLayout.LayoutParams(dp(120), dp(120)));
-        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-2, dp(36)); sp.topMargin = dp(16);
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-2, dp(48)); sp.topMargin = dp(10);
         inner.addView(stepper(display(config.number("wheelAt"), fahrenheit(config, true)) + unit(config, true), "steering wheel", ready && !busy && on && wheel,
             new View.OnClickListener() { @Override public void onClick(View v) { stepWheel(-1); } },
-            new View.OnClickListener() { @Override public void onClick(View v) { stepWheel(1); } }, 34, 74), sp);
+            new View.OnClickListener() { @Override public void onClick(View v) { stepWheel(1); } }, 34), sp);
         card.addView(inner, new FrameLayout.LayoutParams(-1, -1));
         if (fired) {
             TextView badge = text(startedText(true, Integer.parseInt(at[0]), Integer.parseInt(at[1]), config), 10, startedInk());
@@ -1241,7 +1241,7 @@ public final class TweaksActivity extends Activity {
             FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.LEFT); bp.setMargins(dp(9), dp(9), dp(60), 0);
             card.addView(badge, bp);
         }
-        FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(dp(43), dp(24), Gravity.TOP | Gravity.RIGHT); tp.setMargins(0, dp(9), dp(9), 0);
+        FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP | Gravity.RIGHT); tp.rightMargin = dp(6);
         card.addView(toggle(wheel, false, "Steering wheel heater", ready && !busy, new View.OnClickListener() {
             @Override public void onClick(View v) { save("set", "wheel", Boolean.toString(!wheel)); }
         }), tp);
@@ -1269,37 +1269,44 @@ public final class TweaksActivity extends Activity {
         final String prefix = heat ? seat : "vent" + Character.toUpperCase(seat.charAt(0)) + seat.substring(1);
         final boolean levelOn = config.checked(prefix + level);
         final boolean f = fahrenheit(config, heat);
-        LinearLayout card = new LinearLayout(this); card.setGravity(Gravity.CENTER_VERTICAL); card.setPadding(dp(11), dp(6), dp(11), dp(6));
+        LinearLayout card = new LinearLayout(this); card.setGravity(Gravity.CENTER_VERTICAL); card.setPadding(dp(11), dp(6), dp(8), dp(6));
         // Yellow is tinted more by day, or it reads as beige.
         card.setBackground(cardBackground(fired ? startedEdge(heat) : waiting ? waitingEdge() : 0, on && levelOn, waiting && !night() ? 0x40 : 0x26));
         ImageView picture = new ImageView(this); picture.setScaleType(ImageView.ScaleType.FIT_CENTER);
         show(picture, "clm_bg_" + seat + (heat ? "_heat_0" : "_vent_0") + level, on && levelOn);
         picture.setContentDescription(seatLabel + ", " + LEVELS[level - 1].toLowerCase(Locale.US) + (heat ? " heat" : " ventilation"));
         card.addView(picture, new LinearLayout.LayoutParams(dp(43), dp(52)));
-        LinearLayout words = column(); words.setPadding(dp(8), 0, dp(8), 0);
+        LinearLayout words = column(); words.setPadding(dp(8), 0, 0, 0);
         words.addView(text(LEVELS[level - 1], 17, ink));
         if (note != null) words.addView(text(note, 10, fired ? startedInk(heat) : waiting ? waitingInk() : accent));
         card.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
         String who = seatLabel.toLowerCase(Locale.US) + " " + LEVELS[level - 1];
         card.addView(stepper(display(config.number(prefix + level + "At"), f) + unit(config, heat), who, ready && !busy && on && levelOn,
             new View.OnClickListener() { @Override public void onClick(View v) { stepLevel(heat, prefix, level, -1); } },
-            new View.OnClickListener() { @Override public void onClick(View v) { stepLevel(heat, prefix, level, 1); } }, 32, 61),
-            new LinearLayout.LayoutParams(-2, dp(34)));
-        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(dp(43), dp(24)); tp.leftMargin = dp(18);
+            new View.OnClickListener() { @Override public void onClick(View v) { stepLevel(heat, prefix, level, 1); } }, 32),
+            new LinearLayout.LayoutParams(-2, dp(48)));
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(dp(48), dp(48)); tp.leftMargin = dp(8);
         card.addView(toggle(levelOn, false, seatLabel + " " + LEVELS[level - 1], ready && !busy, new View.OnClickListener() {
             @Override public void onClick(View v) { save("set", prefix + level, Boolean.toString(!levelOn)); }
         }), tp);
         return card;
     }
     /** − value +: the buttons in the stock style. */
-    private View stepper(String value, String who, boolean enabled, View.OnClickListener down, View.OnClickListener up, int button, int width) {
+    private View stepper(String value, String who, boolean enabled, View.OnClickListener down, View.OnClickListener up, int button) {
         LinearLayout row = new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL);
         Button minus = button("−", "Lower the " + who + " threshold", down), plus = button("+", "Raise the " + who + " threshold", up);
-        for (Button b : new Button[]{minus, plus}) { b.setTextSize(19); b.setPadding(0, 0, 0, 0); b.setMinWidth(0); b.setMinHeight(0); b.setMinimumWidth(0); b.setMinimumHeight(0); enable(b, enabled); }
+        // Inset only the artwork. Each button owns its full 48 dp square, including the edges.
+        int x = dp((48 - button) / 2), y = dp((48 - button - 2) / 2);
+        for (Button b : new Button[]{minus, plus}) {
+            b.setBackground(new InsetDrawable(b.getBackground(), x, y, x, y));
+            b.setTextSize(19); b.setPadding(0, 0, 0, 0);
+            b.setMinWidth(0); b.setMinHeight(0); b.setMinimumWidth(0); b.setMinimumHeight(0);
+            enable(b, enabled);
+        }
         TextView reading = text(value, 19, ink); reading.setGravity(Gravity.CENTER);
-        row.addView(minus, new LinearLayout.LayoutParams(dp(button), -1));
-        row.addView(reading, new LinearLayout.LayoutParams(dp(width), -1));
-        row.addView(plus, new LinearLayout.LayoutParams(dp(button), -1));
+        row.addView(minus, new LinearLayout.LayoutParams(dp(48), -1));
+        row.addView(reading, new LinearLayout.LayoutParams(dp(60), -1));
+        row.addView(plus, new LinearLayout.LayoutParams(dp(48), -1));
         return row;
     }
     /** A switch: a pill with a round knob, accent when on. */
@@ -1311,10 +1318,12 @@ public final class TweaksActivity extends Activity {
         int size = big ? 23 : 18;
         FrameLayout.LayoutParams kp = new FrameLayout.LayoutParams(dp(size), dp(size), Gravity.CENTER_VERTICAL | (on ? Gravity.RIGHT : Gravity.LEFT)); kp.setMargins(dp(3), 0, dp(3), 0);
         track.addView(knob, kp);
-        track.setContentDescription(label + ", " + (on ? "on" : "off")); track.setFocusable(true);
-        track.setEnabled(allowed); track.setAlpha(allowed ? 1f : .5f);
-        if (allowed) track.setOnClickListener(click);
-        return track;
+        FrameLayout target = new FrameLayout(this);
+        target.addView(track, new FrameLayout.LayoutParams(dp(big ? 51 : 43), dp(big ? 29 : 24), Gravity.CENTER));
+        target.setContentDescription(label + ", " + (on ? "on" : "off")); target.setFocusable(true);
+        target.setEnabled(allowed); target.setAlpha(allowed ? 1f : .5f);
+        if (allowed) target.setOnClickListener(click);
+        return target;
     }
     private View units(final boolean heat, boolean f) {
         LinearLayout box = new LinearLayout(this);
