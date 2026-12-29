@@ -20,7 +20,7 @@ fi
 # doesn't fail the install.
 if [ -d "$TWEAKS_STATE" ]; then
     if sh "$HERE/bin/tweaks.sh" reconcile; then
-        log "postinstall: tweak packages match the settings"
+        log "postinstall: checked tweak packages against settings"
     else
         log "postinstall: WARN: tweak packages not queued; Tilepad tries again at its next start"
     fi

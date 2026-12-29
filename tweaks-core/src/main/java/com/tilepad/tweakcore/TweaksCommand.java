@@ -83,7 +83,7 @@ public final class TweaksCommand {
                 if (args.length == 1 && args[0].equals("reconcile")) {
                     List<String> queued = LivePatchTweaks.apply(Platform.PACKAGES, new File(Platform.HOME), c, null);
                     for (String line : queued) System.out.println("queued " + line);
-                    System.out.println(queued.isEmpty() ? "Tweak packages match the settings." : "NEMESIS installs these next.");
+                    System.out.println(queued.isEmpty() ? "No new tweak jobs queued." : "NEMESIS installs these next.");
                     return;
                 }
                 if (args.length == 1 && args[0].equals("status")) { printStatus(c, true); return; }
@@ -211,7 +211,7 @@ public final class TweaksCommand {
         return new Transaction(Platform.STATE, new Transaction.Apply() {
             @Override public void run(Config next, Config previous, boolean rollback) throws Exception {
                 otaClient().apply(next, previous);
-                LivePatchTweaks.apply(Platform.PACKAGES, new File(Platform.HOME), next, previous);
+                LivePatchTweaks.apply(Platform.PACKAGES, new File(Platform.HOME), next, previous, rollback);
                 if (next.changedFrom(previous, "dst")) {
                     if (!next.enabled("dst")) DstController.restore();
                     else if (rollback) DstController.update(next, System.currentTimeMillis());

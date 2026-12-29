@@ -76,6 +76,20 @@ public class WirelessFeaturesTest {
         assertEquals("installed", WirelessFeatures.install(car, copy, false, versions));
         assertTrue(calls.isEmpty());
     }
+    @Test public void wirelessInstallNeverReplacesARecoveryJob() throws Exception {
+        File copy = copy("usb-handler@>=1.17");
+        for (String action : Arrays.asList("repair", "restore")) {
+            for (String state : Arrays.asList("queued", "running", "failed", "interrupted")) {
+                jobs.clear();
+                jobs.add(new LivePatchTweaks.Job(4, action, "wireless.projection", state, "disk full"));
+                if (jobs.get(0).stopped()) {
+                    try { WirelessFeatures.install(car, copy, false, versions); fail(); }
+                    catch (IOException expected) { assertTrue(expected.getMessage().contains("disk full")); }
+                } else assertEquals("queued", WirelessFeatures.install(car, copy, false, versions));
+                assertTrue(calls.isEmpty());
+            }
+        }
+    }
     @Test public void aPackageItCantLiveWithRefusesItBeforeAnythingIsQueued() throws Exception {
         File copy = copy("usb-handler@>=1.17,!wireless.carplay.aa");
         have("korea.projection", "1.8.2", "!niro.carplay.hotspot,!wireless.projection,!enhanced.projection");

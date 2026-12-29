@@ -46,6 +46,10 @@ public final class LivePatchTweaks {
     }
     public static String packageId(String tweak) { return spec(tweak).id(); }
 
+    // The track swap reads only the key layout NEMESIS passes in. An empty input list lets
+    // 1.18 reuse unchanged outputs during repair. Earlier versions ignore the extra field.
+    private static final String TRACK_TOOL = "engine=exec\ntool=bin/swap-tracks.sh\ninput=\n";
+
     /** NEMESIS.data for a tweak's package. targets are the key layouts for the track swap, else unused. */
     static String descriptor(String tweak, String version, String source, List<String> targets) {
         Spec s = spec(tweak);
@@ -66,7 +70,7 @@ public final class LivePatchTweaks {
         } else {
             int n = 0;
             for (String target : targets)
-                b.append("\n[patch.").append(++n).append("]\ntarget=").append(target).append("\nengine=exec\ntool=bin/swap-tracks.sh\n");
+                b.append("\n[patch.").append(++n).append("]\ntarget=").append(target).append('\n').append(TRACK_TOOL);
         }
         return b.toString();
     }
@@ -102,6 +106,8 @@ public final class LivePatchTweaks {
             d.update(e.getKey().getBytes("UTF-8")); d.update((byte) 0);
             d.update(Files.read(e.getValue())); d.update((byte) 0);
         }
+        // Refresh existing track packages once when their tool declaration changes.
+        if (!targets.isEmpty()) d.update(TRACK_TOOL.getBytes("UTF-8"));
         for (String t : targets) { d.update(t.getBytes("UTF-8")); d.update((byte) 0); }
         StringBuilder hex = new StringBuilder();
         for (byte b : d.digest()) hex.append(String.format("%02x", b & 0xff));
@@ -155,6 +161,16 @@ public final class LivePatchTweaks {
         boolean waiting() { return state.equals("queued"); }
         boolean running() { return state.equals("running"); }
         boolean stopped() { return state.equals("failed") || state.equals("interrupted"); }
+        // Tilepad can replace install/uninstall jobs only. Deleting a repair tells NEMESIS
+        // to uninstall the damaged package. Leave restore and future job types alone too.
+        boolean managedByNemesis() { return !action.equals("install") && !action.equals("uninstall"); }
+        String status() {
+            String task = "The " + action + " job for " + id;
+            if (running()) return task + " is running in NEMESIS.";
+            if (waiting()) return task + " is queued in NEMESIS.";
+            return task + (state.equals("failed") ? " failed." : " was interrupted.")
+                + (reason.isEmpty() ? "" : " " + reason) + " Check NEMESIS Manager.";
+        }
         @Override public String toString() { return seq + " " + state + " " + action + " " + id; }
     }
     /**
@@ -220,9 +236,22 @@ public final class LivePatchTweaks {
         return out;
     }
 
+    static Job managedJob(List<Job> queue, String id) {
+        for (Job j : queue) if (j.id.equals(id) && j.managedByNemesis()) return j;
+        return null;
+    }
+
+    private static boolean deferToNemesis(List<Job> queue, String id, boolean switched) throws IOException {
+        Job recovery = managedJob(queue, id);
+        if (recovery == null) return false;
+        if (switched) throw new IOException(recovery.status() + " Finish that job before changing this tweak.");
+        return true;
+    }
+
     /** What to ask NEMESIS for one tweak: "delete <seq>", "uninstall", or "add". */
     static List<String> plan(String tweak, boolean want, boolean switched, String installedSource, String source, List<Job> queue) throws IOException {
         String id = packageId(tweak);
+        if (deferToNemesis(queue, id, switched)) return Collections.emptyList();
         List<Job> mine = new ArrayList<>();
         for (Job j : queue) if (j.id.equals(id)) mine.add(j);
         List<String> steps = new ArrayList<>();
@@ -261,6 +290,8 @@ public final class LivePatchTweaks {
     /** What a tweak's package is doing, for the line under it, or "" when nothing is in progress. */
     static String progress(String tweak, boolean want, List<Job> queue) {
         String id = packageId(tweak);
+        Job recovery = managedJob(queue, id);
+        if (recovery != null) return recovery.stopped() ? "" : recovery.status();
         for (Job j : queue) {
             if (!j.id.equals(id)) continue;
             if (j.running()) return j.action.equals("uninstall") ? "NEMESIS is removing this tweak's package now. The change takes effect after the restart NEMESIS asks for."
@@ -272,8 +303,10 @@ public final class LivePatchTweaks {
     }
     /** NEMESIS's reason for refusing a tweak that is switched on, or "". */
     static String refusal(String tweak, boolean want, List<Job> queue) {
-        if (!want) return "";
         String id = packageId(tweak), reason = "";
+        Job recovery = managedJob(queue, id);
+        if (recovery != null) return recovery.stopped() ? recovery.status() : "";
+        if (!want) return "";
         for (Job j : queue) if (j.id.equals(id) && j.stopped() && j.action.equals("install"))
             reason = j.state.equals("interrupted") ? "NEMESIS's install of this tweak was interrupted by a restart. Tilepad queues it again when the head unit next starts."
                 : j.reason.equals(ENGINE_BROKEN) ? ENGINE_BROKEN
@@ -309,15 +342,24 @@ public final class LivePatchTweaks {
      * tweak is switched on again. Returns what it queued, one line each.
      */
     public static List<String> apply(Car car, File home, Config next, Config previous) throws Exception {
+        return apply(car, home, next, previous, false);
+    }
+
+    static List<String> apply(Car car, File home, Config next, Config previous, boolean rollback) throws Exception {
         List<String> done = new ArrayList<>();
         for (Spec s : SPECS) {
             boolean want = next.enabled(s.tweak), switched = previous != null && next.changedFrom(previous, s.tweak);
             if (previous != null && !switched) continue;
+            // A recovering package may have no usable files yet. Skip it before building and
+            // check again in plan after the build. Rollback must be able to retire the journal
+            // when a switch was refused without ever changing this package.
+            List<Job> jobs = car.jobs();
+            if (deferToNemesis(jobs, s.id(), switched && !rollback)) continue;
             Map<String, String> have = car.installed(s.id());
-            if (!want && have == null && !hasJob(car.jobs(), s.id())) continue;
             Build build = want ? build(car, home, s.tweak) : null;
             String installedSource = have == null ? null : have.containsKey(SOURCE) ? have.get(SOURCE) : "";
-            for (String step : plan(s.tweak, want, switched, installedSource, build == null ? "" : build.source, car.jobs())) {
+            if (want) jobs = car.jobs();
+            for (String step : plan(s.tweak, want, switched, installedSource, build == null ? "" : build.source, jobs)) {
                 if (step.startsWith("delete ")) car.nemesis("queue", "delete", step.substring(7));
                 else if (step.equals("uninstall")) {
                     try { car.nemesis("queue", "uninstall", s.id()); }
@@ -338,10 +380,6 @@ public final class LivePatchTweaks {
             }
         }
         return done;
-    }
-    private static boolean hasJob(List<Job> queue, String id) {
-        for (Job j : queue) if (j.id.equals(id)) return true;
-        return false;
     }
     /** Every target= of an installed package's NEMESIS.data, in any section. */
     static List<String> targets(File apps, String id) {

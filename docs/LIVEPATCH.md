@@ -44,6 +44,12 @@ NEMESIS:
 - Switching a tweak on queues its package (`nemesis queue add --move <zip>`; a running NEMESIS
   job can't call `nemesis install`). Switching it off queues its uninstall. NEMESIS counts down one
   restart for the whole queue, which matches how file tweaks already wait for a restart.
+- Tilepad leaves recovery to NEMESIS. While a repair or restore job exists, even a failed or
+  interrupted one, Tilepad skips that package during startup and updates. Resolve the job in
+  NEMESIS Manager before switching the tweak. Deleting a repair can queue an uninstall.
+- Each track swap patch declares an empty `input=` because the script reads only its supplied key
+  layout. NEMESIS 1.18 can reuse unchanged outputs during repairs. The declaration is part of
+  the track package's source hash so existing installations pick it up on the next update.
 - A refusal is per tweak, with NEMESIS's own reason (`Conflicts with ccnc.gen5w: ...canShowSSOsd`,
   the last line of the failed job's output). Tweaks shows it as the tweak's compatibility issue,
   and switching the tweak on again retries.

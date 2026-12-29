@@ -23,9 +23,11 @@ public final class WirelessFeatures {
      * would refuse the copy: its own depends (a package it can't live with, too old a NEMESIS), or
      * another installed package's !wireless.projection.
      */
-    static String state(LivePatchTweaks.Car car, Properties copy, Map<String, String> installed) {
+    private static String state(LivePatchTweaks.Car car, Properties copy, Map<String, String> installed, List<LivePatchTweaks.Job> jobs) {
         if (car.installed(ID) != null) return "installed";
-        for (LivePatchTweaks.Job j : car.jobs())
+        LivePatchTweaks.Job recovery = LivePatchTweaks.managedJob(jobs, ID);
+        if (recovery != null) return recovery.stopped() ? "refused " + recovery.status() : "queued";
+        for (LivePatchTweaks.Job j : jobs)
             if (j.id.equals(ID) && j.action.equals("install") && (j.waiting() || j.running())) return "queued";
         String why = SelfUpdate.unmet(copy, installed);
         if (why != null) return "refused " + NAME + " " + why;
@@ -58,13 +60,14 @@ public final class WirelessFeatures {
     static String install(LivePatchTweaks.Car car, File copy, boolean inJob, Map<String, String> installed) throws Exception {
         Properties d = copy.isFile() ? SelfUpdate.descriptor(copy) : new Properties();
         if (!ID.equals(d.getProperty("id"))) throw new IOException("Tilepad's copy of " + NAME + " is missing. Reinstall Tilepad.");
-        String state = state(car, d, installed);
+        List<LivePatchTweaks.Job> jobs = car.jobs();
+        String state = state(car, d, installed, jobs);
         if (state.startsWith("refused ")) throw new IOException(state.substring(8));
         if (!state.equals("available")) return state;
         int before = 0;
-        for (LivePatchTweaks.Job j : car.jobs()) {
+        for (LivePatchTweaks.Job j : jobs) {
             // An earlier try that failed or was cut short: this one replaces it.
-            if (j.id.equals(ID) && j.stopped()) car.nemesis("queue", "delete", Integer.toString(j.seq));
+            if (j.id.equals(ID) && j.action.equals("install") && j.stopped()) car.nemesis("queue", "delete", Integer.toString(j.seq));
             before = Math.max(before, j.seq);
         }
         // queue add --move takes the file: the copy stays for next time.

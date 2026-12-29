@@ -65,6 +65,31 @@ public class LivePatchTweaksTest {
         assertFalse(LivePatchTweaks.progress("nav", false, Collections.singletonList(job(7, "queued", "uninstall", "nav"))).contains("minutes"));
         assertEquals("", LivePatchTweaks.progress("nav", true, Collections.<LivePatchTweaks.Job>emptyList()));
     }
+    @Test public void reconciliationLeavesRecoveryToNemesisEvenWithOtherJobsForTheSameTweak() throws Exception {
+        for (String action : Arrays.asList("repair", "restore", "future-action"))
+            for (String state : Arrays.asList("queued", "running", "failed", "interrupted")) {
+                LivePatchTweaks.Job recovery = job(9, state, action, "nav");
+                for (String source : new String[]{null, OLD, SRC}) for (boolean want : new boolean[]{true, false}) {
+                    assertTrue(plan(want, false, source, job(8, "interrupted", "install", "nav"), recovery).isEmpty());
+                    try { plan(want, true, source, recovery); fail(action + " " + state); }
+                    catch (IOException expected) { assertTrue(expected.getMessage().contains("NEMESIS")); }
+                }
+            }
+        assertEquals(Arrays.asList("add"), plan(true, false, null, job(1, "queued", "restore", "popover")));
+    }
+    @Test public void recoveryStatusNamesTheActionAndPreservesTheFailure() {
+        for (String action : Arrays.asList("repair", "restore")) {
+            for (String state : Arrays.asList("queued", "running")) {
+                List<LivePatchTweaks.Job> jobs = Collections.singletonList(job(9, state, action, "nav"));
+                assertTrue(LivePatchTweaks.progress("nav", true, jobs).contains(action));
+            }
+            for (String state : Arrays.asList("failed", "interrupted")) {
+                List<LivePatchTweaks.Job> jobs = Collections.singletonList(new LivePatchTweaks.Job(9, action, "tilepad.nav", state, "disk full"));
+                String reason = LivePatchTweaks.refusal("nav", false, jobs);
+                assertTrue(reason, reason.contains(action) && reason.contains("disk full"));
+            }
+        }
+    }
     @Test public void descriptorsMatchWhatNemesisInstalled() {
         String consent = LivePatchTweaks.descriptor("consent", "2.0.0", SRC, Collections.<String>emptyList());
         assertTrue(consent, consent.startsWith("[nemesis]\nversion=1.3\nid=tilepad.consent\n"));
@@ -74,8 +99,8 @@ public class LivePatchTweaksTest {
         assertTrue(consent, consent.endsWith("[patch.1]\ntarget=/system/priv-app/SystemUI.odex\nengine=dex\npack=pack\napp=SystemUI\n"));
         String tracks = LivePatchTweaks.descriptor("tracks", "2.0.0", SRC, Arrays.asList("/system/usr/keylayout/daudio_a_base.kl", "/system/usr/keylayout/daudio_b_base.kl"));
         assertTrue(tracks, tracks.startsWith("[nemesis]\nversion=1.2\nid=tilepad.tracks\n"));
-        assertTrue(tracks, tracks.contains("[patch.1]\ntarget=/system/usr/keylayout/daudio_a_base.kl\nengine=exec\ntool=bin/swap-tracks.sh\n"));
-        assertTrue(tracks, tracks.endsWith("[patch.2]\ntarget=/system/usr/keylayout/daudio_b_base.kl\nengine=exec\ntool=bin/swap-tracks.sh\n"));
+        assertTrue(tracks, tracks.contains("[patch.1]\ntarget=/system/usr/keylayout/daudio_a_base.kl\nengine=exec\ntool=bin/swap-tracks.sh\ninput=\n"));
+        assertTrue(tracks, tracks.endsWith("[patch.2]\ntarget=/system/usr/keylayout/daudio_b_base.kl\nengine=exec\ntool=bin/swap-tracks.sh\ninput=\n"));
     }
     @Test public void readsTheLoadedLayoutsFromDumpsysInput() {
         String dump = "  Devices:\n    2: daudio_keypad\n      Classes: 0x00000001\n      KeyLayoutFile: /system/usr/keylayout/daudio_wp_daudioplus_neev23_base.kl\n"
@@ -145,6 +170,24 @@ public class LivePatchTweaksTest {
             if (args[2].equals("tilepad.consent")) throw failure;
             return "";
         }
+    }
+
+    @Test public void decliningASwitchDuringRecoveryDoesNotBlockOtherSettings() throws Exception {
+        File state = temp.newFolder();
+        RemovalCar car = new RemovalCar() {
+            @Override public List<LivePatchTweaks.Job> jobs() {
+                return Collections.singletonList(job(9, "queued", "restore", "tracks"));
+            }
+        };
+        Transaction tx = new Transaction(state, (next, previous, rollback) ->
+            LivePatchTweaks.apply(car, state, next, previous, rollback));
+        Config next = tx.load();
+        next.set("tracks", "true");
+        try { tx.commit(next); fail(); }
+        catch (IOException expected) { assertTrue(expected.getMessage(), expected.getMessage().contains("restore job")); }
+        assertFalse(tx.load().enabled("tracks"));
+        assertFalse(new File(state, "pending.properties").exists());
+        assertTrue(car.calls.isEmpty());
     }
 
     @Test public void restoreContinuesPastAnAlreadyRemovedPackage() throws Exception {
